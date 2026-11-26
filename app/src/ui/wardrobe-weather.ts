@@ -21,9 +21,9 @@ export function installWardrobeWeather(deps: Dependencies): void {
  const wardrobe = createWardrobe(store, {next: deps.nextId});
  let requestClose: (() => boolean) | null = null;
  let hasUnsavedChanges = false;
- function close() { requestClose = null; hasUnsavedChanges = false; modal.close(); }
+ function close() { if (document.querySelector('#weatherForm')) deps.cancelWeather(); requestClose = null; hasUnsavedChanges = false; modal.close(); }
  get('#closeModal').onclick = () => { if (!requestClose || requestClose()) close(); };
- modal.addEventListener('cancel', event => { if (requestClose && !requestClose()) event.preventDefault(); });
+ modal.addEventListener('cancel', event => { if (requestClose && !requestClose()) { event.preventDefault(); return; } if (document.querySelector('#weatherForm')) deps.cancelWeather(); });
  modal.addEventListener('close', () => { if (!modal.open) { requestClose = null; hasUnsavedChanges = false; } });
  document.addEventListener('click', event => {
    const target = event.target;
@@ -34,7 +34,7 @@ export function installWardrobeWeather(deps: Dependencies): void {
  function detail(id: string) {
    const item = deps.read().items.find(x => x.id === id); if (!item) return;
    let safeUrl: string | undefined; try { safeUrl = validateSourceUrl(item.url); } catch { safeUrl = undefined; }
-   deps.open(item.name, `<div class="photo-list" id="detailPhotos">${item.photos.map((src,i)=>`<button type="button" data-photo="${i}" aria-label="${i+1}번째 사진 크게 보기"><img src="${esc(src)}" alt="${esc(item.name)} 사진 ${i+1}">${i===0?'<small>대표 사진</small>':''}</button>`).join('')}</div><img id="detailImage" src="${esc(item.photos[0])}" alt="${esc(item.name)} 사진 1" style="max-width:100%;max-height:350px"><p class="hint">${esc(item.type)} · 사진 ${item.photos.length}장</p>${safeUrl?`<p><a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">구매 페이지 보기 ↗</a></p>`:''}<div class="buttons"><button class="btn" id="editItem">수정</button><button class="btn light" id="deleteItem">삭제</button></div>`);
+   deps.open(item.name, `<div class="photo-list" id="detailPhotos">${item.photos.map((src,i)=>`<button type="button" class="photo" data-photo="${i}" aria-label="${i+1}번째 사진 크게 보기"><img src="${esc(src)}" alt="${esc(item.name)} 사진 ${i+1}">${i===0?'<small>대표 사진</small>':''}</button>`).join('')}</div><img id="detailImage" src="${esc(item.photos[0])}" alt="${esc(item.name)} 사진 1" style="max-width:100%;max-height:350px"><p class="hint">${esc(item.type)} · 사진 ${item.photos.length}장</p>${safeUrl?`<p><a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">구매 페이지 보기 ↗</a></p>`:''}<div class="buttons"><button class="btn" id="editItem">수정</button><button class="btn light" id="deleteItem">삭제</button></div>`);
    get('#detailPhotos').onclick = e => { const b = (e.target as Element).closest<HTMLButtonElement>('[data-photo]'); if (!b) return; const index = Number(b.dataset.photo); const image = get<HTMLImageElement>('#detailImage'); image.src = item.photos[index]; image.alt = `${item.name} 사진 ${index+1}`; };
    get('#editItem').onclick = () => form(item.id);
    get('#deleteItem').onclick = async () => {
@@ -51,23 +51,23 @@ export function installWardrobeWeather(deps: Dependencies): void {
    const tryClose = () => { if (busy) return false; if (!changed) return true; get('#discardPrompt').hidden = false; get<HTMLButtonElement>('#keepEditing').focus(); return false; };
    requestClose = tryClose;
    get('#cancelItem').onclick = () => { if (tryClose()) close(); };
-   get('#discardChanges').onclick = () => close();
+   get('#discardChanges').onclick = () => { if (!busy) close(); };
    get('#keepEditing').onclick = () => { get('#discardPrompt').hidden = true; get<HTMLInputElement>('#itemForm [name="name"]').focus(); };
    element.oninput = event => { if ((event.target as HTMLElement).id !== 'photoInput') markDirty(); };
    const refresh = () => { get('#photos').innerHTML = rows.map(({src},i)=>`<div class="photo"><img src="${esc(src)}" alt="선택한 사진 ${i+1}"><small>${i===0?'대표 사진':`${i+1}번째 사진`}</small><div><button type="button" data-action="first" data-i="${i}" aria-label="사진 ${i+1} 대표로 지정">대표</button><button type="button" data-action="up" data-i="${i}" aria-label="사진 ${i+1} 앞으로 이동">←</button><button type="button" data-action="down" data-i="${i}" aria-label="사진 ${i+1} 뒤로 이동">→</button><button type="button" data-action="remove" data-i="${i}" aria-label="사진 ${i+1} 삭제">삭제</button></div></div>`).join(''); };
    refresh();
    get('#photos').onclick = e => { const b = (e.target as Element).closest<HTMLButtonElement>('[data-action]'); if (!b || busy) return; const index=Number(b.dataset.i), action=b.dataset.action as PhotoAction; rows=updatePhotoOrder(rows,index,action); markDirty(); refresh(); const next=action==='remove'?Math.min(index,rows.length-1):action==='first'?0:action==='up'?Math.max(0,index-1):Math.min(rows.length-1,index+1); document.querySelector<HTMLButtonElement>(`#photos [data-i="${Math.max(0,next)}"]`)?.focus(); };
    get<HTMLInputElement>('#photoInput').onchange = async e => {
-     const input=e.currentTarget as HTMLInputElement; const files=Array.from(input.files ?? []); input.value=''; busy=true; const errors: string[]=[];
+     const input=e.currentTarget as HTMLInputElement; if (busy) return; const files=Array.from(input.files ?? []); input.value=''; busy=true; input.disabled=true; const errors: string[]=[];
      for (const file of files) { if (rows.length>=6) { errors.push(`${file.name}: 사진은 최대 6장까지 추가할 수 있어요.`); continue; } try { let prepared: {original: Blob; preview: Blob} | undefined; const src=await deps.fileData(file, p=>prepared=p); if (!prepared) throw new Error('사진을 준비하지 못했습니다.'); rows.push({src,blob:prepared.original,preview:prepared.preview}); markDirty(); } catch (error) { errors.push(`${file.name}: ${error instanceof Error ? error.message : '사진을 읽지 못했습니다.'}`); } }
-     busy=false; get('#photoError').textContent=errors.join(' ') || '사진이 추가되었어요.'; refresh();
+     busy=false; input.disabled=false; get('#photoError').textContent=errors.join(' ') || '사진이 추가되었어요.'; refresh();
    };
    element.onsubmit = async e => {
      e.preventDefault(); if (busy) return;
      const name = element.elements.namedItem('name') as HTMLInputElement, type = element.elements.namedItem('type') as HTMLSelectElement, url = element.elements.namedItem('url') as HTMLInputElement;
-     try { busy=true; await wardrobe.save({id,name:name.value,type:type.value,url:url.value,photos:rows}); close(); }
-     catch (error) { const messages: Record<string,string> = {invalid_name:'옷 이름을 1~50자로 입력해 주세요.',invalid_category:'분류를 선택해 주세요.',invalid_url:'구매 주소는 올바른 http 또는 https 주소로 입력해 주세요.'}; const msg=error instanceof ValidationError ? messages[error.code] : error instanceof Error ? error.message : '저장하지 못했습니다.'; get('#itemError').textContent=msg; get('#itemError').focus(); }
-     finally { busy=false; }
+     try { busy=true; element.inert=true; element.setAttribute('aria-busy','true'); await wardrobe.save({id,name:name.value,type:type.value,url:url.value,photos:rows}); close(); }
+     catch (error) { element.inert=false; const messages: Record<string,string> = {invalid_name:'옷 이름을 1~50자로 입력해 주세요.',invalid_category:'분류를 선택해 주세요.',invalid_url:'구매 주소는 올바른 http 또는 https 주소로 입력해 주세요.'}; const msg=error instanceof ValidationError ? messages[error.code] : error instanceof Error ? error.message : '저장하지 못했습니다.'; get('#itemError').textContent=msg; get('#itemError').focus(); }
+     finally { busy=false; element.inert=false; element.removeAttribute('aria-busy'); }
    };
  }
  get('#closetGrid').onclick = e => { const b = (e.target as Element).closest<HTMLButtonElement>('[data-detail]'); if (b?.dataset.detail) detail(b.dataset.detail); };
@@ -75,9 +75,10 @@ export function installWardrobeWeather(deps: Dependencies): void {
  get('#weatherEdit').onclick = () => {
    const w=deps.read().weather;
    deps.open('날씨 설정', `<p class="hint">현재 위치를 사용하면 날씨 조회를 위해 좌표가 Open-Meteo에 전달됩니다. 직접 입력할 수도 있어요.</p><form id="weatherForm" aria-labelledby="modalTitle" novalidate><label class="field">기온 °C<input type="number" name="temp" min="-50" max="60" step="1" required value="${w?.temp ?? ''}" autofocus></label><label class="field">습도 %<input type="number" name="humidity" min="0" max="100" step="1" required value="${w?.humidity ?? ''}"></label><label class="field">날씨<select name="condition">${['맑음','흐림','비','눈'].map(x=>`<option ${x===w?.condition?'selected':''}>${x}</option>`).join('')}</select></label><div class="buttons"><button class="btn" type="submit">직접 설정 적용</button><button type="button" class="btn light" id="locate">현재 위치 날씨 사용</button><button type="button" class="btn light" id="cancelWeather">취소</button></div><p class="hint" id="weatherError" role="status" tabindex="-1"></p></form>`);
-   get('#cancelWeather').onclick=()=>{deps.cancelWeather();close();};
-   get('#locate').onclick=deps.locate;
+   let weatherBusy=false; requestClose=()=>!weatherBusy;
+   get('#cancelWeather').onclick=()=>{if (!weatherBusy) close();};
+   get('#locate').onclick=()=>{if (!weatherBusy) deps.locate();};
    const weather=createManualWeather({write: patch=>deps.write(patch,'날씨를 적용했어요.')},{now:Date.now});
-   get<HTMLFormElement>('#weatherForm').onsubmit=async e=>{ e.preventDefault(); const f=e.currentTarget as HTMLFormElement; deps.cancelWeather(); try { await weather.apply({temp:(f.elements.namedItem('temp') as HTMLInputElement).value,humidity:(f.elements.namedItem('humidity') as HTMLInputElement).value,condition:(f.elements.namedItem('condition') as HTMLSelectElement).value}); close(); if(deps.read().selection) get('#briefResult').textContent='날씨가 변경되었어요. 다시 추천받아 주세요.'; } catch(error) { get('#weatherError').textContent=error instanceof Error?error.message:'날씨를 저장하지 못했습니다.'; get('#weatherError').focus(); } };
+   get<HTMLFormElement>('#weatherForm').onsubmit=async e=>{ e.preventDefault(); if (weatherBusy) return; weatherBusy=true; const f=e.currentTarget as HTMLFormElement; deps.cancelWeather(); try { await weather.apply({temp:(f.elements.namedItem('temp') as HTMLInputElement).value,humidity:(f.elements.namedItem('humidity') as HTMLInputElement).value,condition:(f.elements.namedItem('condition') as HTMLSelectElement).value}); close(); if(deps.read().selection) get('#briefResult').textContent='날씨가 변경되었어요. 다시 추천받아 주세요.'; } catch(error) { get('#weatherError').textContent=error instanceof Error?error.message:'날씨를 저장하지 못했습니다.'; get('#weatherError').focus(); } finally { weatherBusy=false; } };
  };
 }

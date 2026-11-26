@@ -8,11 +8,21 @@ function change(s,v){const x=el(s);x.value=v;x.dispatchEvent(new Event('input',{
 async function load(){await until(()=>frame.contentDocument?.querySelector('#addItem')?.onclick,'app ready');}
 async function images(){const data=new DataTransfer();for(const [i,color] of ['red','green','blue'].entries()){const c=document.createElement('canvas');c.width=3;c.height=3;const ctx=c.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,3,3);const blob=await new Promise(r=>c.toBlob(r,'image/png'));data.items.add(new File([blob],`${i}.png`,{type:'image/png'}));}return data.files}
 async function run(){
- await load(); click('[data-page="closet"]'); click('#addItem');
+ await load();
+ const w=frame.contentWindow, originalGeo=w.navigator.geolocation, originalFetch=w.fetch; let locationCallback, calls=0;
+ Object.defineProperty(w.navigator,'geolocation',{configurable:true,value:{getCurrentPosition(success){locationCallback=success}}});
+ w.fetch=async()=>{calls++;throw Error('cancelled location must not fetch')};
+ click('#weatherEdit');click('#locate');click('#closeModal');click('[data-page="closet"]');click('#addItem');
+ locationCallback({coords:{latitude:37,longitude:127}});await sleep();assert(calls===0,'닫힌 날씨 요청은 외부 조회하지 않음');assert(el('#itemForm'),'이후 열린 옷 등록 화면 유지');
+ Object.defineProperty(w.navigator,'geolocation',{configurable:true,value:originalGeo});w.fetch=originalFetch;
+
  change('#itemForm [name="name"]','테스트 셔츠');
  const cancel=new Event('cancel',{cancelable:true});el('#modal').dispatchEvent(cancel);assert(cancel.defaultPrevented,'Esc 요청은 입력 유지');assert(!el('#discardPrompt').hidden,'이탈 확인 표시');click('#keepEditing');assert(el('#itemForm [name="name"]').value==='테스트 셔츠','계속 편집');
- click('#closeModal');assert(!el('#discardPrompt').hidden,'닫기 확인');click('#keepEditing');
- const input=el('#photoInput');input.files=await images();input.dispatchEvent(new Event('change',{bubbles:true}));await until(()=>frame.contentDocument.querySelectorAll('#photos .photo').length===3,'three photos');
+ click('#closeModal');assert(!el('#discardPrompt').hidden,'닫기 확인');click('#keepEditing');click('[data-page="saved"]');assert(!el('#discardPrompt').hidden && !el('#closetPage').hidden,'메뉴 이동 전 미저장 확인');click('#keepEditing');
+ const input=el('#photoInput'), originalDecode=w.createImageBitmap;let releaseDecode;const gate=new Promise(r=>releaseDecode=r);w.createImageBitmap=async (...args)=>{await gate;return originalDecode.apply(w,args)};
+ click('#closeModal');assert(!el('#discardPrompt').hidden,'미저장 확인');input.files=await images();input.dispatchEvent(new Event('change',{bubbles:true}));assert(input.disabled,'사진 처리 중 재선택 차단');click('#discardChanges');assert(el('#modal').open,'사진 처리 중 대화상자 유지');releaseDecode();await until(()=>frame.contentDocument.querySelectorAll('#photos .photo').length===3,'three photos');w.createImageBitmap=originalDecode;click('#keepEditing');
+ const extra=new DataTransfer();for(const file of await images()) extra.items.add(file);extra.items.add(new File([], 'empty.png',{type:'image/png'}));extra.items.add(new File(['x'],'seventh.png',{type:'image/png'}));input.files=extra.files;input.dispatchEvent(new Event('change',{bubbles:true}));await until(()=>!input.disabled,'추가 사진 처리');assert(frame.contentDocument.querySelectorAll('#photos .photo').length===6,'6장까지만 유지');assert(el('#photoError').textContent.includes('최대 6장'),'초과 파일 오류');for(let i=0;i<3;i++)click('#photos [data-i="3"][data-action="remove"]');
+ const invalid=new DataTransfer();invalid.items.add(new File([], 'empty.png',{type:'image/png'}));input.files=invalid.files;input.dispatchEvent(new Event('change',{bubbles:true}));await until(()=>!input.disabled,'빈 파일 처리');assert(el('#photoError').textContent.includes('empty.png'),'파일별 오류');assert(frame.contentDocument.querySelectorAll('#photos .photo').length===3,'기존 사진 유지');
  const before=[...frame.contentDocument.querySelectorAll('#photos img')].map(x=>x.src);click('#photos [data-i="2"][data-action="first"]');assert(el('#photos img').src===before[2],'대표 이동');
  click('#photos [data-i="1"][data-action="down"]');const ordered=[...frame.contentDocument.querySelectorAll('#photos img')].map(x=>x.src);assert(ordered[1]===before[1]&&ordered[2]===before[0],'사진 이동');
  click('#photos [data-i="0"][data-action="remove"]');assert(el('#photos img').src===before[1],'대표 삭제 후 첫 사진');
