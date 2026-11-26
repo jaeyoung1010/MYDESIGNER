@@ -1,7 +1,7 @@
 import { validateName } from '../../domain/validation.js';
 import type { FittingItem,FittingResult } from '../fitting/import.js';
 interface Slot {type:string;item:FittingItem|null}
-export interface Look {id:string;name:string;time:number;selection:Slot[];applied:Record<string,unknown>;conditions?:Record<string,unknown>;image:string;imageLabel:string;fittingStatus:'none'|'match'|'mismatch';fittingId?:string;fittingSnapshot?:FittingResult}
+export interface Look {id:string;name:string;time:number;selection:Slot[];applied:Record<string,unknown>;conditions?:Record<string,unknown>;image:string;imageLabel:string;fittingStatus:'none'|'match'|'mismatch';modelId?:string;fittingId?:string;fittingSnapshot?:FittingResult}
 interface State {items:FittingItem[];model:string|null;modelId?:string;result:FittingResult|null;selection:Slot[]|null;applied:Record<string,unknown>|null;looks:Look[];showOriginal?:boolean;fitSelections?:string[];weather?:unknown;occasion?:string;mood?:string;note?:string}
 interface Store {read():State;write(patch:object,guard?:()=>void):Promise<boolean>}
 export function fittingMatchesSelection(state:State,sample:string):boolean {
@@ -19,7 +19,7 @@ export function createLookManager(store:Store,ids:{next():string},clock:{now():n
   const guard=()=>{const current=store.read();if(lookStateSignature(current)!==before)throw new Error('저장할 코디가 변경되었어요. 다시 확인해 주세요.');};
   const image=result?.image??state.model??await loadSample();guard();
   const conditions=structuredClone({weather:state.weather??state.applied.weather,occasion:state.occasion??state.applied.occasion,mood:state.mood??state.applied.mood,note:state.note??state.applied.note??''});
-  const look:Look={id:ids.next(),name,time:clock.now(),selection:structuredClone(state.selection),applied:structuredClone(state.applied),conditions,image,imageLabel:result?'가져온 피팅':state.model?'나의 기준 모델':'기준 모델 · 예시',fittingStatus:result?(mismatch?'mismatch':'match'):'none',...(result?{fittingId:result.id,fittingSnapshot:structuredClone(result)}:{})};
+  const look:Look={id:ids.next(),name,time:clock.now(),selection:structuredClone(state.selection),applied:structuredClone(state.applied),conditions,image,imageLabel:result?'가져온 피팅':state.model?'나의 기준 모델':'기준 모델 · 예시',fittingStatus:result?(mismatch?'mismatch':'match'):'none',modelId:state.modelId??(state.model?'legacy-model':'sample-model'),...(result?{fittingId:result.id,fittingSnapshot:structuredClone(result)}:{})};
   if(!await store.write({looks:[look,...state.looks]},guard))throw new Error('코디를 저장하지 못했어요.');return look;
  }};
 }
