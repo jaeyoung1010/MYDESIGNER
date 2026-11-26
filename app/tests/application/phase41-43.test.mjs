@@ -32,3 +32,11 @@ test('복수 모델은 백업 복원하며 잘못된 모델과 원본 불일치�
  const bad=structuredClone(state);bad.models[1].blob=new Blob([Uint8Array.from([7])],{type:'image/png'});await assert.rejects(()=>packState(bad,new Date(0).toISOString()).then(x=>unpackBundle(x,async()=>{})),/일치하지/);
  const duplicate=structuredClone(state);duplicate.models[1].id='a';await assert.rejects(()=>packState(duplicate,new Date(0).toISOString()).then(x=>unpackBundle(x,async()=>{})),/모델 목록/);
 });
+test('이미 선택한 모델을 다시 선택해도 피팅 기준을 잃지 않는다',()=>{
+ const state={model:'data:a',modelId:'a',models:[{id:'a',image:'data:a',blob:null,preview:null}],result:{id:'f',image:'fit'},base:'fit',baseResultId:'f',showOriginal:false};
+ const patch={...state,...selectModel(state,'a',sample)};assert.equal(patch.base,'fit');assert.equal(patch.baseResultId,'f');assert.equal(patch.showOriginal,false);assert.equal(patch.result.stale,undefined);
+});
+test('다른 모델의 피팅 이미지를 확인 후 저장하면 그 이미지의 모델을 기록한다',async()=>{
+ const {createLookManager}=await import('../../dist/application/looks/save-look.js');const item={id:'i',name:'상의',type:'상의',photos:['photo']},state={items:[item],model:'b',modelId:'b',selection:[{type:'상의',item}],applied:{weather:{temp:10,condition:'맑음'},occasion:'약속',mood:'기본'},looks:[],result:{id:'f',image:'fit',itemIds:['i'],itemSnapshots:[item],modelId:'a',modelImage:'a'}};
+ const store={read:()=>state,write:async patch=>{Object.assign(state,patch);return true}};const look=await createLookManager(store,{next:()=> 'look'},{now:()=>1},async()=> 'sample',sample).save('이름',true);assert.equal(look.modelId,'a');
+});

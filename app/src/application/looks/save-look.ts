@@ -19,7 +19,7 @@ export function createLookManager(store:Store,ids:{next():string},clock:{now():n
   const guard=()=>{const current=store.read();if(lookStateSignature(current)!==before)throw new Error('저장할 코디가 변경되었어요. 다시 확인해 주세요.');};
   const image=result?.image??state.model??await loadSample();guard();
   const conditions=structuredClone({weather:state.weather??state.applied.weather,occasion:state.occasion??state.applied.occasion,mood:state.mood??state.applied.mood,note:state.note??state.applied.note??''});
-  const look:Look={id:ids.next(),name,time:clock.now(),selection:structuredClone(state.selection),applied:structuredClone(state.applied),conditions,image,imageLabel:result?'가져온 피팅':state.model?'나의 기준 모델':'기준 모델 · 예시',fittingStatus:result?(mismatch?'mismatch':'match'):'none',modelId:state.modelId??(state.model?'legacy-model':'sample-model'),...(result?{fittingId:result.id,fittingSnapshot:structuredClone(result)}:{})};
+  const look:Look={id:ids.next(),name,time:clock.now(),selection:structuredClone(state.selection),applied:structuredClone(state.applied),conditions,image,imageLabel:result?'가져온 피팅':state.model?'나의 기준 모델':'기준 모델 · 예시',fittingStatus:result?(mismatch?'mismatch':'match'):'none',...(result?(result.modelId?{modelId:result.modelId}:{}):{modelId:state.modelId??(state.model?'legacy-model':'sample-model')}),...(result?{fittingId:result.id,fittingSnapshot:structuredClone(result)}:{})};
   if(!await store.write({looks:[look,...state.looks]},guard))throw new Error('코디를 저장하지 못했어요.');return look;
  }};
 }
