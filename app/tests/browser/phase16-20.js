@@ -3,7 +3,8 @@ const check=(v,m)=>{if(!v)throw Error(m)};const sleep=()=>new Promise(r=>setTime
 async function until(fn,m){for(let i=0;i<240;i++){if(fn())return;await sleep()}throw Error('timeout: '+m)}
 function el(s){const e=frame.contentDocument.querySelector(s);if(!e)throw Error('missing '+s);return e}
 function click(s){el(s).click()}function input(s,value){const x=el(s);x.value=value;x.dispatchEvent(new Event('input',{bubbles:true}))}
-async function ready(){await until(()=>frame.contentDocument?.querySelector('#localRecommend'),'app ready')}
+async function ready(){try{await until(()=>frame.contentDocument?.querySelector('#localRecommend'),'app ready')}catch(error){throw Error(`${error.message}; toast=${frame.contentDocument?.querySelector('#toast')?.textContent}; url=${frame.contentWindow?.location.href}`)}}
+function navigate(path){return new Promise(resolve=>{const target=new URL(path,location.href).href;const loaded=()=>{if(frame.contentWindow.location.href!==target)return;frame.removeEventListener('load',loaded);resolve();};frame.addEventListener('load',loaded);frame.src=path;});}
 async function run(){
  await ready();const w=frame.contentWindow;let resolveFetch,called=0;
  const originalSave=w.save;let failFirst,calls=0;w.save=()=>{calls++;return calls===1?new Promise((_,reject)=>{failFirst=reject}):Promise.resolve()};
@@ -24,7 +25,7 @@ async function run(){
  for(const value of ['면접','12','면접 셔츠','schemaVersion','requestId'])check(prompt.includes(value),'요청문 누락: '+value);check(!prompt.includes('data:image')&&!prompt.includes('37.123'),'좌표 또는 사진 데이터 누출');check(el('#exchangePreview a[download]'),'사진 수동 첨부 안내');
  photo.checked=false;photo.dispatchEvent(new Event('change',{bubbles:true}));click('#copyRecommendation');await until(()=>el('#copyStatus').textContent.includes('다시 만들어'),'변경된 선택 경고');photo.checked=true;photo.dispatchEvent(new Event('change',{bubbles:true}));click('#exchangeForm [type=submit]');await until(()=>el('#recommendationPrompt').value!==prompt,'새 초안');prompt=el('#recommendationPrompt').value;
  Object.defineProperty(w.navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('denied')}}});click('#copyRecommendation');await until(()=>el('#copyStatus').textContent.includes('직접 복사'),'복사 실패 안내');check(el('#recommendationPrompt').selectionEnd>0,'직접 복사용 선택');
- click('#exchangeClose');frame.src='../../index.html?phase=16';await new Promise(r=>frame.addEventListener('load',r,{once:true}));await ready();click('#recommend');check(el('#recommendationPrompt').value===prompt,'초안 재시작 보존');check(el('#exchangePreview').textContent.includes('사진 1 저장'),'사진 재시작 보존');
+ click('#exchangeClose');await navigate('../../index.html?phase=16');await ready();click('#recommend');check(el('#recommendationPrompt').value===prompt,'초안 재시작 보존');check(el('#exchangePreview').textContent.includes('사진 1 저장'),'사진 재시작 보존');
  out.textContent='PASS: 늦은 자동 날씨 차단, 옷·사진 선택, 요청문과 좌표 제외, 복사 실패 복구, 초안 재시작';
 }
 if(location.hostname!=='127.0.0.1'||location.port!=='48371'||new URLSearchParams(location.search).get('isolated')!=='1')out.textContent='시험용 프로필에서 실행하세요.';else run().catch(e=>out.textContent='FAIL: '+e.stack);

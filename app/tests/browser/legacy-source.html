@@ -1,0 +1,8 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>격리된 이전 시안 데이터</title><script type="module">
+const canvas=document.createElement('canvas');canvas.width=4;canvas.height=4;canvas.getContext('2d').fillRect(0,0,4,4);const image=canvas.toDataURL('image/png'),blob=await new Promise(r=>canvas.toBlob(r));
+const item={id:'other-origin-item',name:'다른 주소 옷',type:'상의',photos:[image],photoBlobs:[blob],url:''},weather={temp:11,humidity:50,condition:'맑음',source:'직접 설정',time:1000};
+const state={items:[item],looks:[{id:'other-look',name:'다른 주소 코디',image,selection:[{type:'상의',item}],applied:{weather,occasion:'일상',mood:'자유롭게'}}],model:image,weather,result:null,fitSelections:[],selection:null,applied:null};
+const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('mydesigner-standalone-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('data');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+await new Promise((resolve,reject)=>{const tx=db.transaction('data','readwrite');tx.objectStore('data').put(state,'state');tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error)});
+const saved=await new Promise((resolve,reject)=>{const tx=db.transaction('data'),r=tx.objectStore('data').get('state');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});db.close();parent.postMessage({kind:'legacy-export',text:JSON.stringify({version:1,data:saved})},'http://127.0.0.1:48371');
+</script></html>

@@ -1,0 +1,83 @@
+import {openDatabase,STORE_NAMES,type DataStore} from './database.js';
+import {packState,unpackBundle,summarizeState,type Bundle,type Asset} from '../backup/portable.js';
+export interface Token {generation:string;revision:number}
+export interface Loaded {state:Record<string,any>|null;token:Token}
+const stateId='__app_state__';
+const bytesToBase64=(bytes:Uint8Array)=>{let binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(binary);};
+function bytes(data:string):Uint8Array{return Uint8Array.from(atob(data),c=>c.charCodeAt(0));}
+function tokenMatches(a:Token,b:Token){return a.generation===b.generation&&a.revision===b.revision;}
+function records(bundle:Bundle,generation:string):Map<DataStore,Record<string,unknown>[]> {
+ const result=new Map<DataStore,Record<string,unknown>[]>();const add=(store:DataStore,value:Record<string,unknown>)=>{const list=result.get(store)??[];list.push({...value,generation});result.set(store,list);};
+ const state=bundle.state as Record<string,any>;add('requests',{id:stateId,state:bundle.state,stateSha256:bundle.stateSha256,createdAt:bundle.createdAt});
+ for(const asset of bundle.assets)add('photos',{id:asset.id,sha256:asset.sha256,mime:asset.mime,size:asset.size,blob:new Blob([bytes(asset.data)],{type:asset.mime})});
+ for(const item of state.items??[])add('items',{id:item.id,data:item});
+ for(const look of state.looks??[])add('looks',{id:look.id,data:look});
+ if(state.model)add('models',{id:state.modelId??'active-model',image:state.model});
+ if(state.weather)add('weather',{id:'current',data:state.weather});
+ if(state.selection)add('recommendations',{id:'current',selection:state.selection,applied:state.applied});
+ if(state.recommendationDraft)add('exchangeDrafts',{id:'recommendation',data:state.recommendationDraft});
+ const fittings=[...(state.fittingHistory??[]),...(state.result?[state.result]:[])],used=new Set(fittings.flatMap((f:any)=>typeof f.id==='string'?[f.id]:[]));fittings.forEach((fitting:any,i:number)=>{let id=fitting.id;if(typeof id!=='string'){id=`__legacy_${i}`;while(used.has(id))id+='_';used.add(id);}add('fittings',{id,data:fitting});});
+ return result;
+}
+export async function createGenerationStore(factory:IDBFactory,name?:string){
+ const db=await openDatabase(factory,name);let closed=false;
+ async function read(generation?:string):Promise<Loaded>{
+  const raw=await new Promise<{generation:string;revision:number;row:any;assets:any[]}>((resolve,reject)=>{
+   const tx=db.transaction(['settings','requests','photos'],'readonly');let gen='',revision=0,row:any,assets:any[]=[];let reason:Error|undefined;
+   const settings=tx.objectStore('settings'),g=settings.get('activeGeneration'),r=settings.get('revision');let gDone=false,rDone=false;
+   function start(){if(!gDone||!rDone)return;gen=generation??g.result?.value;revision=r.result?.value??0;if(typeof gen!=='string'||!Number.isSafeInteger(revision)||revision<0){reason=new Error('저장 상태를 확인할 수 없습니다.');tx.abort();return;}
+    const s=tx.objectStore('requests').get([gen,stateId]),p=tx.objectStore('photos').index('generation').getAll(gen);s.onsuccess=()=>{row=s.result;};p.onsuccess=()=>{assets=p.result;};}
+   g.onsuccess=()=>{gDone=true;start();};r.onsuccess=()=>{rDone=true;start();};tx.oncomplete=()=>resolve({generation:gen,revision,row,assets});tx.onabort=()=>reject(reason??tx.error??new Error('저장소를 읽지 못했습니다.'));
+  });
+  if(!raw.row)return {state:null,token:{generation:raw.generation,revision:raw.revision}};
+  const assets:Asset[]=[];for(const a of raw.assets){if(!(a.blob instanceof Blob))throw new Error('저장된 사진을 읽지 못했습니다.');assets.push({id:a.id,sha256:a.sha256,mime:a.mime,size:a.size,data:bytesToBase64(new Uint8Array(await a.blob.arrayBuffer()))});}
+  const bundle:Bundle={format:'mydesigner-backup',version:2,createdAt:raw.row.createdAt,state:raw.row.state,stateSha256:raw.row.stateSha256,assets};const restored=await unpackBundle(bundle,async()=>{},false);
+  return {state:restored.state,token:{generation:raw.generation,revision:raw.revision}};
+ }
+ async function writeBundle(bundle:Bundle,generation:string,expected:Token,mode:'save'|'stage'):Promise<void>{
+  const data=records(bundle,generation);
+  await new Promise<void>((resolve,reject)=>{
+   const tx=db.transaction([...STORE_NAMES],'readwrite'),settings=tx.objectStore('settings');let reason:Error|undefined;let gd=false,rd=false;
+   const g=settings.get('activeGeneration'),r=settings.get('revision');
+   function start(){if(!gd||!rd)return;const current={generation:g.result?.value,revision:r.result?.value??0};if(!tokenMatches(current,expected)){reason=new Error('다른 탭에서 데이터가 변경되어 충돌했습니다. 새로고침해 주세요.');tx.abort();return;}
+    try{
+     for(const storeName of STORE_NAMES){if(storeName==='settings')continue;const store=tx.objectStore(storeName),values=data.get(storeName)??[];
+      if(mode==='save'){const cursor=store.index('generation').openCursor(generation);cursor.onsuccess=()=>{const c=cursor.result;if(c){c.delete();c.continue();}else for(const value of values)store.put(value);};}
+      else for(const value of values)store.put(value);
+     }
+     if(mode==='save')settings.put({key:'revision',value:expected.revision+1});else settings.put({key:`stage:${generation}`,value:{status:'staged',expected,stateSha256:bundle.stateSha256}});
+    }catch(error){reason=error instanceof Error?error:new Error('저장하지 못했습니다.');tx.abort();}
+   }
+   g.onsuccess=()=>{gd=true;start();};r.onsuccess=()=>{rd=true;start();};tx.oncomplete=()=>resolve();tx.onabort=()=>reject(reason??tx.error??new Error('저장 작업이 중단되었습니다.'));tx.onerror=()=>{};
+  });
+ }
+ async function stage(state:unknown,expected:Token):Promise<string>{
+  summarizeState(state);const generation=`generation-${crypto.randomUUID()}`,bundle=await packState(state,new Date().toISOString());try{await writeBundle(bundle,generation,expected,'stage');
+  const readback=await read(generation);if(!readback.state)throw new Error('복원할 세대를 다시 읽지 못했습니다.');const verified=await packState(readback.state,bundle.createdAt);
+  const assetIds=(b:Bundle)=>b.assets.map(x=>x.id).sort().join('|');if(verified.stateSha256!==bundle.stateSha256||assetIds(verified)!==assetIds(bundle))throw new Error('복원 데이터 재검증에 실패했습니다.');
+  await new Promise<void>((resolve,reject)=>{const tx=db.transaction('settings','readwrite'),store=tx.objectStore('settings'),req=store.get(`stage:${generation}`);req.onsuccess=()=>{const stage=req.result?.value;if(!stage||stage.stateSha256!==bundle.stateSha256){tx.abort();return;}store.put({key:`stage:${generation}`,value:{...stage,status:'verified'}});};tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error??new Error('복원 검증 표시를 저장하지 못했습니다.'));});
+  return generation;}catch(error){await discard(generation).catch(()=>{});throw error;}
+ }
+ async function activate(generation:string,expected:Token):Promise<Token>{
+  return new Promise((resolve,reject)=>{const tx=db.transaction('settings','readwrite'),store=tx.objectStore('settings');let reason:Error|undefined;let ready=0;
+   const g=store.get('activeGeneration'),r=store.get('revision'),s=store.get(`stage:${generation}`);
+   const check=()=>{if(++ready!==3)return;const current={generation:g.result?.value,revision:r.result?.value??0},stage=s.result?.value;
+    if(!tokenMatches(current,expected)||!stage||stage.status!=='verified'||!tokenMatches(stage.expected,expected)||generation===expected.generation){reason=new Error('복원 확인 후 데이터가 변경되었거나 검증되지 않았습니다. 다시 확인해 주세요.');tx.abort();return;}
+    store.put({key:'activeGeneration',value:generation});store.put({key:'appStateManaged',value:true});store.put({key:'revision',value:expected.revision+1});store.put({key:`stage:${generation}`,value:{...stage,status:'active'}});
+   };g.onsuccess=check;r.onsuccess=check;s.onsuccess=check;tx.oncomplete=()=>resolve({generation,revision:expected.revision+1});tx.onabort=()=>reject(reason??tx.error??new Error('복원 전환이 중단되었습니다.'));
+  });
+ }
+ async function discard(generation:string):Promise<void>{
+  await new Promise<void>((resolve,reject)=>{const tx=db.transaction([...STORE_NAMES],'readwrite'),settings=tx.objectStore('settings');let reason:Error|undefined;const active=settings.get('activeGeneration');
+   active.onsuccess=()=>{if(active.result?.value===generation){reason=new Error('활성 데이터는 삭제할 수 없습니다.');tx.abort();return;}const staged=settings.get(`stage:${generation}`);staged.onsuccess=()=>{if(!staged.result||!['staged','verified'].includes(staged.result.value?.status)){reason=new Error('정리할 임시 세대가 아닙니다.');tx.abort();return;}for(const name of STORE_NAMES){if(name==='settings')continue;const cursor=tx.objectStore(name).index('generation').openCursor(generation);cursor.onsuccess=()=>{const c=cursor.result;if(c){c.delete();c.continue();}};}settings.delete(`stage:${generation}`);};};
+   tx.oncomplete=()=>resolve();tx.onabort=()=>reject(reason??tx.error??new Error('임시 세대를 정리하지 못했습니다.'));
+  });
+ }
+ return {
+  load:()=>read(),readGeneration:(generation:string)=>read(generation),
+  async save(state:unknown,expected:Token):Promise<Token>{summarizeState(state);const bundle=await packState(state,new Date().toISOString());await writeBundle(bundle,expected.generation,expected,'save');return {generation:expected.generation,revision:expected.revision+1};},
+  stage,activate,discard,
+  async bootstrap(state:unknown):Promise<Loaded>{const current=await read();if(current.state)return current;let g:string|undefined;try{g=await stage(state,current.token);await activate(g,current.token);}catch(error){if(g)await discard(g).catch(()=>{});const after=await read();if(!after.state)throw error;}return read();},
+  close(){if(!closed){db.close();closed=true;}},
+ };
+}

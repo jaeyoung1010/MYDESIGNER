@@ -48,14 +48,18 @@ export function writeBatch(db: IDBDatabase, expectedGeneration: string, operatio
     const stores = [...new Set(['settings', ...operations.map(operation => operation.store)])];
     const tx = db.transaction(stores, 'readwrite');
     let reason: Error | undefined;
-    const read = tx.objectStore('settings').get('activeGeneration');
-    read.onsuccess = () => {
+    const store = tx.objectStore('settings'), read = store.get('activeGeneration'), managed = store.get('appStateManaged');
+    let ready = 0;
+    const check = () => {
+      if (++ready !== 2) return;
+      if (managed.result?.value === true) { reason = new Error('앱 저장소는 세대 저장 어댑터를 사용해야 합니다.'); tx.abort(); return; }
       if (read.result?.value !== expectedGeneration) { reason = new Error('저장 세대가 변경되었습니다. 다시 불러와 주세요.'); tx.abort(); return; }
       try {
         for (const op of operations) tx.objectStore(op.store).put(op.value);
-        for (const setting of settings) tx.objectStore('settings').put(setting);
+        for (const setting of settings) store.put(setting);
       } catch (error) { reason = error instanceof Error ? error : new Error('저장하지 못했습니다.'); tx.abort(); }
     };
+    read.onsuccess = check; managed.onsuccess = check;
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(reason ?? tx.error ?? new Error('저장이 중단되었습니다.'));
     tx.onerror = () => { /* onabort reports the atomic failure */ };
