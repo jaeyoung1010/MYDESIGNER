@@ -2,11 +2,11 @@ import { prepareRecommendation, type BriefInput, type RecommendationDraft } from
 import { recommendationPrompt } from '../adapters/ai/manual-recommendation.js';
 import { CATEGORIES } from '../domain/types.js';
 import { parseRecommendation } from '../domain/recommendation-parser.js';
-import { applyRecommendation, recommendationDifferences } from '../application/recommendation/apply.js';
+import { applyRecommendation, recommendationDifferences, reviewStateSignature } from '../application/recommendation/apply.js';
 import type { Item } from '../application/wardrobe/wardrobe.js';
 interface PhotoAttachment {itemId:string; index:number; src:string; name:string}
 interface SavedDraft {draft:RecommendationDraft; photos:PhotoAttachment[]}
-interface Dependencies {read():BriefInput & {items:Item[];selection:{type:string;item:Item|null}[]|null;result:({stale:boolean}&Record<string,unknown>)|null;applied:unknown;recommendationDraft?:SavedDraft};write(patch:object,message:string):Promise<boolean>;nextId():string;notify(message:string):void;onApplied():void}
+interface Dependencies {read():BriefInput & {items:Item[];selection:{type:string;item:Item|null}[]|null;result:({stale:boolean}&Record<string,unknown>)|null;applied:unknown;recommendationDraft?:SavedDraft};write(patch:object,message:string,guard?:()=>void):Promise<boolean>;nextId():string;notify(message:string):void;onApplied():void}
 const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 export function installRecommendation(deps:Dependencies):void {
  const button=document.querySelector<HTMLButtonElement>('#recommend')!;
@@ -51,16 +51,16 @@ export function installRecommendation(deps:Dependencies):void {
    try {
     if(choiceDirty)throw new Error('선택이 변경되었어요. 요청문을 다시 만들어 주세요.');
     const current=deps.read();if(current.recommendationDraft?.draft.requestId!==saved.draft.requestId)throw new Error('새 요청이 준비되어 이전 응답을 사용할 수 없습니다.');
-    const parsed=parseRecommendation(input.value,saved.draft,current.items), differences=recommendationDifferences(saved.draft,current);
+    const parsed=parseRecommendation(input.value,saved.draft,current.items), differences=recommendationDifferences(saved.draft,current), reviewed=reviewStateSignature(current);
     review.replaceChildren();
     const paragraph=(label:string,value:string)=>{const p=document.createElement('p');p.textContent=`${label}: ${value || '없음'}`;review.append(p);};
     paragraph('인식한 조건',parsed.understood.join(' / '));paragraph('불확실한 점',parsed.uncertain.join(' / '));paragraph('날씨 이유',parsed.weatherReason);paragraph('부족한 분류',parsed.missingCategories.join(' / '));
     for(const item of parsed.items){const found=current.items.find(x=>x.id===item.itemId);paragraph(`${item.category} · ${found?.name ?? item.itemId}`,item.reason);}
-    if(differences.length)paragraph('요청 후 변경',differences.join(' / '));
+    if(differences.length)paragraph('요청 후 변경',differences.join(' / '));if(!saved.draft.wardrobeSnapshot)paragraph('이전 초안','요청 당시 사진과 전체 옷장 변경은 비교할 수 없습니다.');
     const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';label.append(check,document.createTextNode(' 인식된 조건과 불확실성, 변경 사항을 확인했습니다.'));review.append(label);
     const apply=document.createElement('button');apply.type='button';apply.className='btn';apply.textContent='확인한 추천 적용';review.append(apply);
     apply.onclick=async()=>{if(!check.checked){responseStatus.textContent='조건과 변경 사항을 확인해 주세요.';responseStatus.focus();return;}if(busy)return;busy=true;apply.disabled=true;
-     try {await applyRecommendation({read:deps.read,write:patch=>deps.write(patch,'추천을 적용했어요.')},saved.draft,input.value);dirty=false;responseText=input.value;dialog.close();deps.onApplied();}
+     try {await applyRecommendation({read:deps.read,write:(patch,guard)=>deps.write(patch,'추천을 적용했어요.',guard)},saved.draft,input.value,reviewed);dirty=false;responseText=input.value;dialog.close();deps.onApplied();}
      catch(error){responseStatus.textContent=error instanceof Error?error.message:'추천을 적용하지 못했습니다.';responseStatus.focus();}finally{busy=false;apply.disabled=false;}
     };
     responseStatus.textContent='검증했습니다. 내용을 확인한 뒤 적용해 주세요.';input.removeAttribute('aria-invalid');
