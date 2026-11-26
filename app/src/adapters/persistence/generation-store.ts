@@ -1,4 +1,4 @@
-import {openDatabase,STORE_NAMES,type DataStore} from './database.js';
+import {openDatabase,STORE_NAMES,DB_VERSION,type DataStore} from './database.js';
 import {packState,unpackBundle,summarizeState,type Bundle,type Asset} from '../backup/portable.js';
 export interface Token {generation:string;revision:number}
 export interface Loaded {state:Record<string,any>|null;token:Token}
@@ -82,7 +82,7 @@ export async function createGenerationStore(factory:IDBFactory,name?:string){
   return new Promise((resolve,reject)=>{const tx=db.transaction([...STORE_NAMES],'readwrite'),settings=tx.objectStore('settings');let reason:Error|undefined,ready=0;
    const g=settings.get('activeGeneration'),r=settings.get('revision'),p=settings.get('deletionPending');
    const check=()=>{if(++ready!==3)return;if(p.result?.value===true||!tokenMatches({generation:g.result?.value,revision:r.result?.value??0},expected)){reason=new Error('데이터가 변경되었거나 삭제가 진행 중입니다. 다시 확인해 주세요.');tx.abort();return;}
-    try{for(const name of STORE_NAMES)tx.objectStore(name).clear();settings.put({key:'schemaVersion',value:1});settings.put({key:'activeGeneration',value:next.generation});settings.put({key:'revision',value:next.revision});settings.put({key:'appStateManaged',value:true});settings.put({key:'deletionPending',value:true});}catch(error){reason=error instanceof Error?error:new Error('삭제하지 못했습니다.');tx.abort();}};
+    try{for(const name of STORE_NAMES)tx.objectStore(name).clear();settings.put({key:'schemaVersion',value:DB_VERSION});settings.put({key:'activeGeneration',value:next.generation});settings.put({key:'revision',value:next.revision});settings.put({key:'appStateManaged',value:true});settings.put({key:'deletionPending',value:true});}catch(error){reason=error instanceof Error?error:new Error('삭제하지 못했습니다.');tx.abort();}};
    g.onsuccess=check;r.onsuccess=check;p.onsuccess=check;tx.oncomplete=()=>resolve(next);tx.onabort=()=>reject(reason??tx.error??new Error('삭제가 중단되어 기존 데이터를 유지했습니다.'));tx.onerror=()=>{};
   });
  }
