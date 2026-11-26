@@ -59,3 +59,29 @@ test('해시를 다시 계산한 파일도 자산 목록을 우회한 인라인 
 test('DB 목록 API가 없어도 원본 DB를 새로 만들지 않고 안전하게 확인한다',async()=>{
  const {readLegacySource}=await import('../../dist/adapters/persistence/migrate-v1.js');const factory=new IDBFactory(),facade={open:factory.open.bind(factory)};const result=await readLegacySource(facade,'http://127.0.0.1:4173');assert.equal(result.status,'missing');assert.equal((await factory.databases()).some(x=>x.name==='mydesigner-standalone-v1'),false);
 });
+test('해시가 맞아도 화면에서 사용할 수 없는 모델·날씨·코디 구조는 거부한다',async()=>{
+ for(const patch of [{model:{broken:true}},{weather:{temp:'bad'}},{fittingHistory:{}},{looks:[{...state().looks[0],conditions:{weather:null}}]},{selection:[{type:'상의',item:{id:'shirt',type:'상의',name:'x',photos:['bad']}}]}]){
+  const bundle=await exportBackup({...state(),...patch},{now:()=> 'fixed'});await assert.rejects(()=>validateBackup(JSON.stringify(bundle),imageCheck));
+ }
+});
+test('사진 미리보기로 위장한 비이미지 Blob은 거부한다',async()=>{
+ const input=state();input.items[0].photoPreviews=[new Blob(['not an image'],{type:'application/octet-stream'})];const bundle=await exportBackup(input,{now:()=> 'fixed'});await assert.rejects(()=>validateBackup(JSON.stringify(bundle),imageCheck),/이미지|사진/);
+});
+test('중단된 임시 세대만 목록화해 정리하고 이전 활성 세대는 보존한다',async()=>{
+ const factory=new IDBFactory(),store=await createGenerationStore(factory,'test-recovery');await store.bootstrap(state());const current=await store.load();const pending=await store.stage({...current.state,occasion:'중단'},current.token);store.close();
+ const reopened=await createGenerationStore(factory,'test-recovery');assert.ok((await reopened.listPending()).some(x=>x.generation===pending));await reopened.discard(pending);assert.equal((await reopened.listPending()).length,0);assert.equal((await reopened.load()).state.occasion,'일상');await assert.rejects(()=>reopened.discard(current.token.generation),/활성|임시/);reopened.close();
+});
+test('현재 코디의 위조된 옷 스냅샷과 동일 분류 중복 피팅을 거부한다',async()=>{
+ const spoof=state();spoof.selection=[{type:'상의',item:{...spoof.items[0],name:'다른 이름'}}];spoof.applied={weather:{temp:12,condition:'맑음'},occasion:'일상',mood:'자유롭게'};const first=await exportBackup(spoof,{now:()=> 'fixed'});await assert.rejects(()=>validateBackup(JSON.stringify(first),imageCheck),/코디|참조/);
+ const duplicate=state();duplicate.items.push({...duplicate.items[0],id:'shirt2'});duplicate.fitSelections=['shirt','shirt2'];const second=await exportBackup(duplicate,{now:()=> 'fixed'});await assert.rejects(()=>validateBackup(JSON.stringify(second),imageCheck),/피팅|분류/);
+});
+test('레거시의 삭제·수정된 현재 선택은 원본 스냅샷을 보존하며 이관 경고를 표시한다',async()=>{
+ const source=state();source.selection=[{type:'상의',item:{...source.items[0],name:'이전 이름'}}];source.applied={weather:{temp:12,condition:'맑음'},occasion:'일상',mood:'자유롭게'};source.fitSelections=['deleted','shirt'];
+ const legacy=await validateBackup(JSON.stringify({version:1,data:source}),imageCheck);assert.ok(legacy.warnings.some(x=>x.includes('선택')));assert.equal(legacy.state.selection[0].item.name,'셔츠');assert.equal(legacy.state.legacyUnresolvedSelections[0].item.name,'이전 이름');assert.deepEqual(legacy.state.fitSelections,['shirt']);
+});
+test('활성 세대 갱신 중 사진 저장이 실패하면 삭제된 기존 기록까지 롤백된다',async()=>{
+ const {IDBObjectStore}=await import('fake-indexeddb');const factory=new IDBFactory(),store=await createGenerationStore(factory,'test-save-failure');await store.bootstrap(state());const before=await store.load(),put=IDBObjectStore.prototype.put;
+ IDBObjectStore.prototype.put=function(...args){if(this.name==='photos')throw new DOMException('quota','QuotaExceededError');return put.apply(this,args)};
+ try{await assert.rejects(()=>store.save({...before.state,occasion:'변경'},before.token));}finally{IDBObjectStore.prototype.put=put}
+ const after=await store.load();assert.equal(after.state.occasion,before.state.occasion);assert.equal(after.state.items[0].photos[0],png);assert.deepEqual(after.token,before.token);store.close();
+});

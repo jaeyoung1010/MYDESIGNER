@@ -45,7 +45,7 @@ export async function createGenerationStore(factory:IDBFactory,name?:string){
       if(mode==='save'){const cursor=store.index('generation').openCursor(generation);cursor.onsuccess=()=>{const c=cursor.result;if(c){c.delete();c.continue();}else for(const value of values)store.put(value);};}
       else for(const value of values)store.put(value);
      }
-     if(mode==='save')settings.put({key:'revision',value:expected.revision+1});else settings.put({key:`stage:${generation}`,value:{status:'staged',expected,stateSha256:bundle.stateSha256}});
+     if(mode==='save')settings.put({key:'revision',value:expected.revision+1});else settings.put({key:`stage:${generation}`,value:{status:'staged',expected,stateSha256:bundle.stateSha256,createdAt:Date.now()}});
     }catch(error){reason=error instanceof Error?error:new Error('저장하지 못했습니다.');tx.abort();}
    }
    g.onsuccess=()=>{gd=true;start();};r.onsuccess=()=>{rd=true;start();};tx.oncomplete=()=>resolve();tx.onabort=()=>reject(reason??tx.error??new Error('저장 작업이 중단되었습니다.'));tx.onerror=()=>{};
@@ -73,10 +73,13 @@ export async function createGenerationStore(factory:IDBFactory,name?:string){
    tx.oncomplete=()=>resolve();tx.onabort=()=>reject(reason??tx.error??new Error('임시 세대를 정리하지 못했습니다.'));
   });
  }
+ async function listPending():Promise<{generation:string;createdAt:number|null}[]>{
+  return new Promise((resolve,reject)=>{const tx=db.transaction('settings','readonly'),request=tx.objectStore('settings').getAll();request.onsuccess=()=>resolve(request.result.filter((row:any)=>typeof row.key==='string'&&row.key.startsWith('stage:')&&['staged','verified'].includes(row.value?.status)).map((row:any)=>({generation:row.key.slice(6),createdAt:typeof row.value.createdAt==='number'?row.value.createdAt:null})));request.onerror=()=>reject(request.error??new Error('임시 복원 데이터를 확인하지 못했습니다.'));});
+ }
  return {
   load:()=>read(),readGeneration:(generation:string)=>read(generation),
   async save(state:unknown,expected:Token):Promise<Token>{summarizeState(state);const bundle=await packState(state,new Date().toISOString());await writeBundle(bundle,expected.generation,expected,'save');return {generation:expected.generation,revision:expected.revision+1};},
-  stage,activate,discard,
+  stage,activate,discard,listPending,
   async bootstrap(state:unknown):Promise<Loaded>{const current=await read();if(current.state)return current;let g:string|undefined;try{g=await stage(state,current.token);await activate(g,current.token);}catch(error){if(g)await discard(g).catch(()=>{});const after=await read();if(!after.state)throw error;}return read();},
   close(){if(!closed){db.close();closed=true;}},
  };

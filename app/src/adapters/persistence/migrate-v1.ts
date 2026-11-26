@@ -1,9 +1,9 @@
-import {packState,unpackBundle,type ImageCheck} from '../backup/portable.js';
+import {packState,unpackBundle,reconcileLegacyReferences,type ImageCheck} from '../backup/portable.js';
 export async function prepareLegacyMigration(source:unknown,defaults:Record<string,unknown>,check:ImageCheck){
  if(!source||typeof source!=='object'||Array.isArray(source))throw new Error('원본 데이터 형식이 올바르지 않습니다.');
  const merged={...defaults,...structuredClone(source as Record<string,unknown>)};
- const bundle=await packState(merged,new Date().toISOString());const verified=await unpackBundle(bundle,check,true);
- const warnings:string[]=[];const state=verified.state;
+ const warnings=reconcileLegacyReferences(merged);const bundle=await packState(merged,new Date().toISOString());const verified=await unpackBundle(bundle,check,true);
+ const state=verified.state;
  if((state.result&&!state.result.id)||(state.fittingHistory??[]).some((x:any)=>!x.id||!x.itemSnapshots))warnings.push('이전 피팅에는 모델·부모·옷 관계 일부가 없어 자동으로 추정하지 않습니다.');
  return {...verified,warnings,signature:bundle.stateSha256,assetIds:bundle.assets.map(x=>x.id).sort().join('|')};
 }
