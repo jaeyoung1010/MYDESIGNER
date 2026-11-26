@@ -38,8 +38,8 @@ export async function createGenerationStore(factory:IDBFactory,name?:string){
   const data=records(bundle,generation);
   await new Promise<void>((resolve,reject)=>{
    const tx=db.transaction([...STORE_NAMES],'readwrite'),settings=tx.objectStore('settings');let reason:Error|undefined;let gd=false,rd=false;
-   const g=settings.get('activeGeneration'),r=settings.get('revision');
-   function start(){if(!gd||!rd)return;const current={generation:g.result?.value,revision:r.result?.value??0};if(!tokenMatches(current,expected)){reason=new Error('다른 탭에서 데이터가 변경되어 충돌했습니다. 새로고침해 주세요.');tx.abort();return;}
+   const g=settings.get('activeGeneration'),r=settings.get('revision'),pending=settings.get('deletionPending');let pd=false;
+   function start(){if(!gd||!rd||!pd)return;if(pending.result?.value===true){reason=new Error('전체 삭제가 완료되지 않았습니다. 삭제를 다시 완료해 주세요.');tx.abort();return;}const current={generation:g.result?.value,revision:r.result?.value??0};if(!tokenMatches(current,expected)){reason=new Error('다른 탭에서 데이터가 변경되어 충돌했습니다. 새로고침해 주세요.');tx.abort();return;}
     try{
      for(const storeName of STORE_NAMES){if(storeName==='settings')continue;const store=tx.objectStore(storeName),values=data.get(storeName)??[];
       if(mode==='save'){const cursor=store.index('generation').openCursor(generation);cursor.onsuccess=()=>{const c=cursor.result;if(c){c.delete();c.continue();}else for(const value of values)store.put(value);};}
@@ -48,7 +48,7 @@ export async function createGenerationStore(factory:IDBFactory,name?:string){
      if(mode==='save')settings.put({key:'revision',value:expected.revision+1});else settings.put({key:`stage:${generation}`,value:{status:'staged',expected,stateSha256:bundle.stateSha256,createdAt:Date.now()}});
     }catch(error){reason=error instanceof Error?error:new Error('저장하지 못했습니다.');tx.abort();}
    }
-   g.onsuccess=()=>{gd=true;start();};r.onsuccess=()=>{rd=true;start();};tx.oncomplete=()=>resolve();tx.onabort=()=>reject(reason??tx.error??new Error('저장 작업이 중단되었습니다.'));tx.onerror=()=>{};
+   g.onsuccess=()=>{gd=true;start();};r.onsuccess=()=>{rd=true;start();};pending.onsuccess=()=>{pd=true;start();};tx.oncomplete=()=>resolve();tx.onabort=()=>reject(reason??tx.error??new Error('저장 작업이 중단되었습니다.'));tx.onerror=()=>{};
   });
  }
  async function stage(state:unknown,expected:Token):Promise<string>{
@@ -76,11 +76,23 @@ export async function createGenerationStore(factory:IDBFactory,name?:string){
  async function listPending():Promise<{generation:string;createdAt:number|null}[]>{
   return new Promise((resolve,reject)=>{const tx=db.transaction('settings','readonly'),request=tx.objectStore('settings').getAll();request.onsuccess=()=>resolve(request.result.filter((row:any)=>typeof row.key==='string'&&row.key.startsWith('stage:')&&['staged','verified'].includes(row.value?.status)).map((row:any)=>({generation:row.key.slice(6),createdAt:typeof row.value.createdAt==='number'?row.value.createdAt:null})));request.onerror=()=>reject(request.error??new Error('임시 복원 데이터를 확인하지 못했습니다.'));});
  }
+ async function deletionPending():Promise<boolean>{return new Promise((resolve,reject)=>{const tx=db.transaction('settings','readonly'),req=tx.objectStore('settings').get('deletionPending');req.onsuccess=()=>resolve(req.result?.value===true);req.onerror=()=>reject(req.error??new Error('삭제 상태를 확인하지 못했습니다.'));});}
+ async function beginDeletion(expected:Token):Promise<Token>{
+  const next={generation:`generation-${crypto.randomUUID()}`,revision:expected.revision+1};
+  return new Promise((resolve,reject)=>{const tx=db.transaction([...STORE_NAMES],'readwrite'),settings=tx.objectStore('settings');let reason:Error|undefined,ready=0;
+   const g=settings.get('activeGeneration'),r=settings.get('revision'),p=settings.get('deletionPending');
+   const check=()=>{if(++ready!==3)return;if(p.result?.value===true||!tokenMatches({generation:g.result?.value,revision:r.result?.value??0},expected)){reason=new Error('데이터가 변경되었거나 삭제가 진행 중입니다. 다시 확인해 주세요.');tx.abort();return;}
+    try{for(const name of STORE_NAMES)tx.objectStore(name).clear();settings.put({key:'schemaVersion',value:1});settings.put({key:'activeGeneration',value:next.generation});settings.put({key:'revision',value:next.revision});settings.put({key:'appStateManaged',value:true});settings.put({key:'deletionPending',value:true});}catch(error){reason=error instanceof Error?error:new Error('삭제하지 못했습니다.');tx.abort();}};
+   g.onsuccess=check;r.onsuccess=check;p.onsuccess=check;tx.oncomplete=()=>resolve(next);tx.onabort=()=>reject(reason??tx.error??new Error('삭제가 중단되어 기존 데이터를 유지했습니다.'));tx.onerror=()=>{};
+  });
+ }
+ async function finishDeletion(expected:Token):Promise<void>{return new Promise((resolve,reject)=>{const tx=db.transaction('settings','readwrite'),settings=tx.objectStore('settings');let ready=0,reason:Error|undefined;const g=settings.get('activeGeneration'),r=settings.get('revision'),p=settings.get('deletionPending');
+  const check=()=>{if(++ready!==3)return;if(!tokenMatches({generation:g.result?.value,revision:r.result?.value??0},expected)||p.result?.value!==true){reason=new Error('삭제 상태가 변경되었습니다. 다시 확인해 주세요.');tx.abort();return;}settings.put({key:'deletionPending',value:false});};g.onsuccess=check;r.onsuccess=check;p.onsuccess=check;tx.oncomplete=()=>resolve();tx.onabort=()=>reject(reason??tx.error??new Error('삭제 완료 상태를 기록하지 못했습니다.'));});}
  return {
   load:()=>read(),readGeneration:(generation:string)=>read(generation),
   async save(state:unknown,expected:Token):Promise<Token>{summarizeState(state);const bundle=await packState(state,new Date().toISOString());await writeBundle(bundle,expected.generation,expected,'save');return {generation:expected.generation,revision:expected.revision+1};},
-  stage,activate,discard,listPending,
-  async bootstrap(state:unknown):Promise<Loaded>{const current=await read();if(current.state)return current;let g:string|undefined;try{g=await stage(state,current.token);await activate(g,current.token);}catch(error){if(g)await discard(g).catch(()=>{});const after=await read();if(!after.state)throw error;}return read();},
+  stage,activate,discard,listPending,deletionPending,beginDeletion,finishDeletion,
+  async bootstrap(state:unknown):Promise<Loaded>{if(await deletionPending())throw new Error('전체 삭제가 완료되지 않았습니다.');const current=await read();if(current.state)return current;let g:string|undefined;try{g=await stage(state,current.token);await activate(g,current.token);}catch(error){if(g)await discard(g).catch(()=>{});const after=await read();if(!after.state)throw error;}return read();},
   close(){if(!closed){db.close();closed=true;}},
  };
 }

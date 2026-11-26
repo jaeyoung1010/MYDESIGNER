@@ -35,6 +35,11 @@ test('실제 화면 어댑터가 메뉴와 탭을 동기화한다', async () => 
     elements.fitTab.key('ArrowLeft');
     assert.equal(elements.stylePanel.hidden, false);
     assert.equal(elements.styleTab.focused, true);
+    elements.styleTab.key('End');
+    assert.equal(elements.fitTab.focused, true);
+    assert.equal(elements.fitPanel.hidden, false);
+    elements.fitTab.key('Home');
+    assert.equal(elements.stylePanel.hidden, false);
     elements.openFitting.click();
     assert.equal(elements.fitPanel.scrolled, true);
   } finally { delete globalThis.document; delete globalThis.window; delete globalThis.Element; }

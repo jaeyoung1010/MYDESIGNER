@@ -7,14 +7,25 @@ const read = path => readFile(new URL(path, import.meta.url));
 test('원본 시안의 마크업, 스타일, 모델 사진과 나머지 스크립트를 보존한다', async () => {
   const expected = JSON.parse(await read('../baseline/manifest.json'));
   let markup = (await read('../../index.html')).toString();
-  markup = markup.replace('<link rel="stylesheet" href="./src/ui/style.css">', '<STYLE>')
+  markup = markup.replace('<a class="skip-link" href="#mainContent">본문 바로가기</a>', '')
+    .replace('<main id="mainContent" class="wrap" tabindex="-1">', '<main class="wrap">')
+    .replace('<link rel="stylesheet" href="./src/ui/style.css">', '<STYLE>')
     .replace('./public/assets/model-base.png', '<MODEL>')
     .replace('<script src="./src/legacy.js"></script><script type="module" src="./dist/ui/entry.js"></script>', '<SCRIPT>');
   assert.equal(hash(markup), expected.markup);
   const style = (await read('../../src/ui/style.css')).toString();
+  const responsiveStyle = '\n/* 좁은 화면에서 조작 문구와 긴 이름이 잘리지 않도록 합니다. */\n#weatherEdit{flex:none;white-space:nowrap}.weather-left,.weather-text,.item-card,.setting-card,fieldset{min-width:0}.item-card h3,.saved-card h3,.dialog-inner,.setting-card{overflow-wrap:anywhere}\n';
+  assert.ok(style.endsWith(responsiveStyle));
+  const responsiveBase = style.slice(0, -responsiveStyle.length);
+  const contrastStyle = '\n/* 보조 문구도 읽을 수 있도록 원래 색조를 유지하면서 대비를 높입니다. */\n.edition,.eyebrow,.intro p,.intro-right,.weather-text small,.sub,.stage-caption p,.card-description,.group-title span,.field span,.hint,.section-head p,.page-heading p,.empty,.item-card .tag,.item-card p,.saved-card p,.footer,.saved-banner p,.list-row small,.tabs button{color:#625e57}\n';
+  assert.ok(responsiveBase.endsWith(contrastStyle));
+  const accessibleStyle = responsiveBase.slice(0, -contrastStyle.length);
+  const keyboardStyle = '\n/* 키보드 사용자는 반복 메뉴를 건너뛸 수 있습니다. */\n.skip-link{position:fixed;inset-block-start:0;inset-inline-start:0;transform:translateY(-120%);background:#1b1b19;color:#fff;padding:12px;z-index:100}\n.skip-link:focus{transform:translateY(0)}\n';
+  assert.ok(accessibleStyle.endsWith(keyboardStyle));
+  const baseStyle = accessibleStyle.slice(0, -keyboardStyle.length);
   const dialogStyle = '\n/* 다이얼로그에서 배경으로 스크롤이 이어지는 것을 방지한다. */\ndialog:modal { overscroll-behavior: contain; }\ndialog::backdrop { overflow: hidden; overscroll-behavior: contain; }\n';
-  assert.ok(style.endsWith(dialogStyle));
-  assert.equal(hash(style.slice(0, -dialogStyle.length)), expected.style);
+  assert.ok(baseStyle.endsWith(dialogStyle));
+  assert.equal(hash(baseStyle.slice(0, -dialogStyle.length)), expected.style);
   assert.equal(hash(await read('../../public/assets/model-base.png')), expected.model);
   let legacy = (await read('../../src/legacy.js')).toString();
   const changes = JSON.parse(await read('../baseline/legacy-changes.json'));

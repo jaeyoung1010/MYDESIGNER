@@ -45,6 +45,9 @@ for (const [button, other, tab] of [[styleTab, fitTab, 'fitting'], [fitTab, styl
   button.addEventListener('keydown', event => {
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault(); navigation.selectTab(tab); other.focus();
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault(); const first = event.key === 'Home';
+      navigation.selectTab(first ? 'style' : 'fitting'); (first ? styleTab : fitTab).focus();
     }
   });
 }

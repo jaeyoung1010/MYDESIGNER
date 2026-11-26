@@ -1,0 +1,22 @@
+import {deleteAllData,PartialDeletionError} from '../application/data/delete-all.js';
+import {deleteLegacyDatabase} from '../adapters/persistence/delete-legacy.js';
+import {summarizeState} from '../adapters/backup/portable.js';
+import type {Token} from '../adapters/persistence/generation-store.js';
+interface Dependencies {store:{beginDeletion(token:Token):Promise<Token>;finishDeletion(token:Token):Promise<void>;deletionPending():Promise<boolean>};factory:IDBFactory;read():Record<string,unknown>;token():Token;flush():Promise<unknown>;started(token:Token):void;completed():void}
+export function installSettings(deps:Dependencies):void{
+ const card=document.querySelector<HTMLElement>('#exportData')!.parentElement!;
+ const storage=document.createElement('p');storage.className='hint';storage.textContent='앱 데이터는 이 브라우저의 현재 주소와 포트에 저장됩니다. 다른 브라우저나 주소와 자동 동기화되지 않습니다.';card.prepend(storage);
+ const button=document.createElement('button');button.type='button';button.id='deleteAll';button.className='btn light';button.textContent='이 브라우저의 앱 데이터 전체 삭제';card.append(button);
+ const status=document.createElement('p');status.id='deleteAllStatus';status.className='hint';status.setAttribute('role','status');card.append(status);
+ const dialog=document.createElement('dialog');dialog.setAttribute('aria-labelledby','deleteAllTitle');dialog.innerHTML='<div class="dialog-inner"><h2 id="deleteAllTitle">앱 데이터 전체 삭제</h2><p id="deleteAllScope"></p><p>이 브라우저의 현재 주소에 있는 앱의 모든 세대·임시 복원 데이터와 이전 v1 저장소를 삭제합니다. 삭제한 앱 데이터는 되돌릴 수 없습니다.</p><p>ChatGPT 대화, 따로 내려받은 백업과 사진 파일, 다른 브라우저·주소의 데이터는 삭제되지 않습니다. 필요하면 먼저 백업하고 다른 앱 탭을 닫아 주세요.</p><label><input id="deleteAllConfirm" type="checkbox"> 삭제 범위와 영향을 확인했습니다.</label><label class="field">확인하려면 삭제를 입력해 주세요<input id="deleteAllText" autocomplete="off"></label><p id="deleteAllError" role="status" tabindex="-1"></p><div class="buttons"><button type="button" class="btn light" id="cancelDeleteAll" autofocus>취소</button><button type="button" class="btn" id="applyDeleteAll">확인하고 삭제</button></div></div>';document.body.append(dialog);
+ let busy=false,reviewToken:Token|null=null,reviewPending=false;dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+ const error=dialog.querySelector<HTMLElement>('#deleteAllError')!,scope=dialog.querySelector<HTMLElement>('#deleteAllScope')!,confirm=dialog.querySelector<HTMLInputElement>('#deleteAllConfirm')!,text=dialog.querySelector<HTMLInputElement>('#deleteAllText')!,apply=dialog.querySelector<HTMLButtonElement>('#applyDeleteAll')!,cancel=dialog.querySelector<HTMLButtonElement>('#cancelDeleteAll')!;
+ button.onclick=async()=>{if(busy)return;try{await deps.flush();const pending=await deps.store.deletionPending();reviewToken={...deps.token()};reviewPending=pending;const summary=summarizeState(deps.read());scope.textContent=pending?'이전 전체 삭제가 중단되었습니다. 남은 이전 저장소 삭제를 완료합니다.':`현재 표시된 데이터: 옷 ${summary.items}개 · 옷 사진 ${summary.itemPhotos}장 · 코디 ${summary.looks}개 · 피팅 ${summary.fittings}개. 이전 세대와 임시 복원 데이터도 삭제됩니다.`;confirm.checked=false;text.value='';error.textContent='';dialog.showModal();}catch(e){status.textContent=e instanceof Error?e.message:'삭제 범위를 확인하지 못했어요.';}};
+ cancel.onclick=()=>{if(!busy)dialog.close();};
+ apply.onclick=async()=>{if(busy)return;if(!confirm.checked||text.value.trim()!=='삭제'){error.textContent='삭제 범위를 확인하고 삭제를 입력해 주세요.';error.focus();return;}
+  busy=true;apply.disabled=true;cancel.disabled=true;try{await deps.flush();const expected=deps.token(),pending=await deps.store.deletionPending();if(!reviewToken||expected.generation!==reviewToken.generation||expected.revision!==reviewToken.revision||pending!==reviewPending)throw new Error('확인 후 데이터가 변경되었습니다. 창을 닫고 삭제 범위를 다시 확인해 주세요.');await deleteAllData({begin:async token=>{const next=await deps.store.beginDeletion(token);deps.started(next);return next;},removeLegacy:()=>deleteLegacyDatabase(deps.factory),finish:token=>deps.store.finishDeletion(token)},expected,true,pending);status.textContent='앱 데이터 삭제를 완료했습니다. 새 화면을 불러옵니다.';dialog.close();deps.completed();}
+  catch(e){error.textContent=e instanceof Error?e.message:'삭제하지 못했습니다.';error.focus();if(e instanceof PartialDeletionError)status.textContent='삭제가 아직 완료되지 않았습니다. 다른 앱 탭을 닫고 전체 삭제를 다시 선택해 주세요.';}
+  finally{busy=false;apply.disabled=false;cancel.disabled=false;}
+ };
+ void deps.store.deletionPending().then(pending=>{if(pending){status.textContent='이전 전체 삭제가 중단되었습니다. 전체 삭제를 선택해 남은 정리를 완료해 주세요.';button.textContent='중단된 전체 삭제 완료하기';}});
+}
