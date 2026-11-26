@@ -1,0 +1,83 @@
+import { createWardrobe, type Item, type PhotoRow, type WardrobeStore } from '../application/wardrobe/wardrobe.js';
+import { createManualWeather, type ManualWeather } from '../application/weather/manual-weather.js';
+import { updatePhotoOrder, type PhotoAction } from '../application/wardrobe/photo-list.js';
+import { CATEGORIES, ValidationError } from '../domain/types.js';
+import { validateSourceUrl } from '../domain/validation.js';
+
+type State = ReturnType<WardrobeStore['read']> & { weather: ManualWeather | null };
+interface Dependencies {
+ read(): State; write(patch: object, message: string): Promise<boolean>; nextId(): string;
+ open(title: string, html: string): void; fileData(file: File, done: (value: {original: Blob; preview: Blob}) => void): Promise<string>;
+ locate(): void; cancelWeather(): void;
+}
+const get = <T extends HTMLElement>(selector: string): T => {
+ const value = document.querySelector<T>(selector); if (!value) throw new Error(`Missing ${selector}`); return value;
+};
+const esc = (x: unknown) => String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+export function installWardrobeWeather(deps: Dependencies): void {
+ const modal = get<HTMLDialogElement>('#modal');
+ modal.setAttribute('aria-labelledby','modalTitle');
+ const store: WardrobeStore = {read: deps.read, write: patch => deps.write(patch,'옷장에 저장했어요.')};
+ const wardrobe = createWardrobe(store, {next: deps.nextId});
+ let requestClose: (() => boolean) | null = null;
+ let hasUnsavedChanges = false;
+ function close() { requestClose = null; hasUnsavedChanges = false; modal.close(); }
+ get('#closeModal').onclick = () => { if (!requestClose || requestClose()) close(); };
+ modal.addEventListener('cancel', event => { if (requestClose && !requestClose()) event.preventDefault(); });
+ modal.addEventListener('close', () => { if (!modal.open) { requestClose = null; hasUnsavedChanges = false; } });
+ document.addEventListener('click', event => {
+   const target = event.target;
+   if (!(target instanceof Element) || !target.closest('[data-page]') || !modal.open || !requestClose) return;
+   if (!requestClose()) { event.preventDefault(); event.stopImmediatePropagation(); } else close();
+ }, true);
+ window.addEventListener('beforeunload', event => { if (hasUnsavedChanges) { event.preventDefault(); event.returnValue = ''; } });
+ function detail(id: string) {
+   const item = deps.read().items.find(x => x.id === id); if (!item) return;
+   let safeUrl: string | undefined; try { safeUrl = validateSourceUrl(item.url); } catch { safeUrl = undefined; }
+   deps.open(item.name, `<div class="photo-list" id="detailPhotos">${item.photos.map((src,i)=>`<button type="button" data-photo="${i}" aria-label="${i+1}번째 사진 크게 보기"><img src="${esc(src)}" alt="${esc(item.name)} 사진 ${i+1}">${i===0?'<small>대표 사진</small>':''}</button>`).join('')}</div><img id="detailImage" src="${esc(item.photos[0])}" alt="${esc(item.name)} 사진 1" style="max-width:100%;max-height:350px"><p class="hint">${esc(item.type)} · 사진 ${item.photos.length}장</p>${safeUrl?`<p><a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">구매 페이지 보기 ↗</a></p>`:''}<div class="buttons"><button class="btn" id="editItem">수정</button><button class="btn light" id="deleteItem">삭제</button></div>`);
+   get('#detailPhotos').onclick = e => { const b = (e.target as Element).closest<HTMLButtonElement>('[data-photo]'); if (!b) return; const index = Number(b.dataset.photo); const image = get<HTMLImageElement>('#detailImage'); image.src = item.photos[index]; image.alt = `${item.name} 사진 ${index+1}`; };
+   get('#editItem').onclick = () => form(item.id);
+   get('#deleteItem').onclick = async () => {
+     if (!confirm('이 옷을 삭제할까요? 현재 선택에서는 사라지지만 저장한 코디와 피팅 기록은 유지됩니다.')) return;
+     try { await wardrobe.remove(id); close(); } catch { /* 저장 실패 안내는 저장 어댑터가 표시 */ }
+   };
+ }
+ function form(id?: string) {
+   const existing: Item | undefined = deps.read().items.find(x => x.id === id);
+   let rows: PhotoRow[] = existing ? existing.photos.map((src,i)=>({src,blob:existing.photoBlobs?.[i] ?? null,preview:existing.photoPreviews?.[i] ?? null})) : [];
+   deps.open(existing?'옷 수정':'옷 추가', `<p class="hint">정면, 뒷면, 디테일까지 한 옷에 사진 6장을 등록할 수 있어요.</p><form id="itemForm" aria-labelledby="modalTitle" novalidate><label class="field">옷 이름 *<input name="name" required maxlength="50" value="${esc(existing?.name ?? '')}" placeholder="예: 크림색 가디건" autofocus></label><label class="field">분류 *<select name="type" required>${CATEGORIES.map(x=>`<option ${x===existing?.type?'selected':''}>${x}</option>`).join('')}</select></label><label class="field">사진 추가 · 최대 6장<input id="photoInput" type="file" accept="image/png,image/jpeg,image/webp" multiple aria-describedby="photoError"></label><div class="photo-list" id="photos"></div><p class="hint" id="photoError" aria-live="polite">JPEG · PNG · WebP / 사진당 최대 15MB</p><label class="field">구매 페이지 주소 <span>선택</span><input name="url" type="url" value="${esc(existing?.url ?? '')}" placeholder="https://" autocapitalize="none" spellcheck="false"></label><p id="itemError" class="hint" role="status" tabindex="-1"></p><div class="buttons"><button class="btn" type="submit">저장하기</button><button class="btn light" id="cancelItem" type="button">취소</button></div><div id="discardPrompt" hidden><p>저장하지 않은 변경 내용이 있어요. 버리시겠어요?</p><div class="buttons"><button type="button" class="btn light" id="discardChanges">변경 내용 버리기</button><button type="button" class="btn" id="keepEditing">계속 편집</button></div></div></form>`);
+   const element = get<HTMLFormElement>('#itemForm'); let changed = false, busy = false;
+   const markDirty = () => { changed = true; hasUnsavedChanges = true; };
+   const tryClose = () => { if (busy) return false; if (!changed) return true; get('#discardPrompt').hidden = false; get<HTMLButtonElement>('#keepEditing').focus(); return false; };
+   requestClose = tryClose;
+   get('#cancelItem').onclick = () => { if (tryClose()) close(); };
+   get('#discardChanges').onclick = () => close();
+   get('#keepEditing').onclick = () => { get('#discardPrompt').hidden = true; get<HTMLInputElement>('#itemForm [name="name"]').focus(); };
+   element.oninput = event => { if ((event.target as HTMLElement).id !== 'photoInput') markDirty(); };
+   const refresh = () => { get('#photos').innerHTML = rows.map(({src},i)=>`<div class="photo"><img src="${esc(src)}" alt="선택한 사진 ${i+1}"><small>${i===0?'대표 사진':`${i+1}번째 사진`}</small><div><button type="button" data-action="first" data-i="${i}" aria-label="사진 ${i+1} 대표로 지정">대표</button><button type="button" data-action="up" data-i="${i}" aria-label="사진 ${i+1} 앞으로 이동">←</button><button type="button" data-action="down" data-i="${i}" aria-label="사진 ${i+1} 뒤로 이동">→</button><button type="button" data-action="remove" data-i="${i}" aria-label="사진 ${i+1} 삭제">삭제</button></div></div>`).join(''); };
+   refresh();
+   get('#photos').onclick = e => { const b = (e.target as Element).closest<HTMLButtonElement>('[data-action]'); if (!b || busy) return; const index=Number(b.dataset.i), action=b.dataset.action as PhotoAction; rows=updatePhotoOrder(rows,index,action); markDirty(); refresh(); const next=action==='remove'?Math.min(index,rows.length-1):action==='first'?0:action==='up'?Math.max(0,index-1):Math.min(rows.length-1,index+1); document.querySelector<HTMLButtonElement>(`#photos [data-i="${Math.max(0,next)}"]`)?.focus(); };
+   get<HTMLInputElement>('#photoInput').onchange = async e => {
+     const input=e.currentTarget as HTMLInputElement; const files=Array.from(input.files ?? []); input.value=''; busy=true; const errors: string[]=[];
+     for (const file of files) { if (rows.length>=6) { errors.push(`${file.name}: 사진은 최대 6장까지 추가할 수 있어요.`); continue; } try { let prepared: {original: Blob; preview: Blob} | undefined; const src=await deps.fileData(file, p=>prepared=p); if (!prepared) throw new Error('사진을 준비하지 못했습니다.'); rows.push({src,blob:prepared.original,preview:prepared.preview}); markDirty(); } catch (error) { errors.push(`${file.name}: ${error instanceof Error ? error.message : '사진을 읽지 못했습니다.'}`); } }
+     busy=false; get('#photoError').textContent=errors.join(' ') || '사진이 추가되었어요.'; refresh();
+   };
+   element.onsubmit = async e => {
+     e.preventDefault(); if (busy) return;
+     const name = element.elements.namedItem('name') as HTMLInputElement, type = element.elements.namedItem('type') as HTMLSelectElement, url = element.elements.namedItem('url') as HTMLInputElement;
+     try { busy=true; await wardrobe.save({id,name:name.value,type:type.value,url:url.value,photos:rows}); close(); }
+     catch (error) { const messages: Record<string,string> = {invalid_name:'옷 이름을 1~50자로 입력해 주세요.',invalid_category:'분류를 선택해 주세요.',invalid_url:'구매 주소는 올바른 http 또는 https 주소로 입력해 주세요.'}; const msg=error instanceof ValidationError ? messages[error.code] : error instanceof Error ? error.message : '저장하지 못했습니다.'; get('#itemError').textContent=msg; get('#itemError').focus(); }
+     finally { busy=false; }
+   };
+ }
+ get('#closetGrid').onclick = e => { const b = (e.target as Element).closest<HTMLButtonElement>('[data-detail]'); if (b?.dataset.detail) detail(b.dataset.detail); };
+ get('#addItem').onclick = () => form();
+ get('#weatherEdit').onclick = () => {
+   const w=deps.read().weather;
+   deps.open('날씨 설정', `<p class="hint">현재 위치를 사용하면 날씨 조회를 위해 좌표가 Open-Meteo에 전달됩니다. 직접 입력할 수도 있어요.</p><form id="weatherForm" aria-labelledby="modalTitle" novalidate><label class="field">기온 °C<input type="number" name="temp" min="-50" max="60" step="1" required value="${w?.temp ?? ''}" autofocus></label><label class="field">습도 %<input type="number" name="humidity" min="0" max="100" step="1" required value="${w?.humidity ?? ''}"></label><label class="field">날씨<select name="condition">${['맑음','흐림','비','눈'].map(x=>`<option ${x===w?.condition?'selected':''}>${x}</option>`).join('')}</select></label><div class="buttons"><button class="btn" type="submit">직접 설정 적용</button><button type="button" class="btn light" id="locate">현재 위치 날씨 사용</button><button type="button" class="btn light" id="cancelWeather">취소</button></div><p class="hint" id="weatherError" role="status" tabindex="-1"></p></form>`);
+   get('#cancelWeather').onclick=()=>{deps.cancelWeather();close();};
+   get('#locate').onclick=deps.locate;
+   const weather=createManualWeather({write: patch=>deps.write(patch,'날씨를 적용했어요.')},{now:Date.now});
+   get<HTMLFormElement>('#weatherForm').onsubmit=async e=>{ e.preventDefault(); const f=e.currentTarget as HTMLFormElement; deps.cancelWeather(); try { await weather.apply({temp:(f.elements.namedItem('temp') as HTMLInputElement).value,humidity:(f.elements.namedItem('humidity') as HTMLInputElement).value,condition:(f.elements.namedItem('condition') as HTMLSelectElement).value}); close(); if(deps.read().selection) get('#briefResult').textContent='날씨가 변경되었어요. 다시 추천받아 주세요.'; } catch(error) { get('#weatherError').textContent=error instanceof Error?error.message:'날씨를 저장하지 못했습니다.'; get('#weatherError').focus(); } };
+ };
+}

@@ -11,7 +11,10 @@ test('원본 시안의 마크업, 스타일, 모델 사진과 나머지 스크�
     .replace('./public/assets/model-base.png', '<MODEL>')
     .replace('<script src="./src/legacy.js"></script><script type="module" src="./dist/ui/entry.js"></script>', '<SCRIPT>');
   assert.equal(hash(markup), expected.markup);
-  assert.equal(hash(await read('../../src/ui/style.css')), expected.style);
+  const style = (await read('../../src/ui/style.css')).toString();
+  const dialogStyle = '\n/* 다이얼로그에서 배경으로 스크롤이 이어지는 것을 방지한다. */\ndialog:modal { overscroll-behavior: contain; }\ndialog::backdrop { overflow: hidden; overscroll-behavior: contain; }\n';
+  assert.ok(style.endsWith(dialogStyle));
+  assert.equal(hash(style.slice(0, -dialogStyle.length)), expected.style);
   assert.equal(hash(await read('../../public/assets/model-base.png')), expected.model);
   let legacy = (await read('../../src/legacy.js')).toString();
   const changes = JSON.parse(await read('../baseline/legacy-changes.json'));
