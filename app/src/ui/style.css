@@ -15,3 +15,6 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 
 /* 좁은 화면에서 조작 문구와 긴 이름이 잘리지 않도록 합니다. */
 #weatherEdit{flex:none;white-space:nowrap}.weather-left,.weather-text,.item-card,.setting-card,fieldset{min-width:0}.item-card h3,.saved-card h3,.dialog-inner,.setting-card{overflow-wrap:anywhere}
+
+/* 사진 다운로드 동작을 각각 구분하고 긴 이름도 화면에 맞춥니다. */
+.download-list{display:flex;flex-direction:column;align-items:flex-start;gap:8px}.download-list button{text-align:left;max-width:100%;overflow-wrap:anywhere;min-height:44px}.weather-text small,.download-list p,#deleteFittingTitle + p{word-break:keep-all;overflow-wrap:break-word}.section-head>div{min-width:0}.section-head p,.item-card p{overflow-wrap:anywhere}

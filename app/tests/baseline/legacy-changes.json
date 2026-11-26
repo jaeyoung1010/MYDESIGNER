@@ -1,5 +1,33 @@
 [
   {
+    "old": "'직접 설정하거나 현재 위치 날씨를 불러오세요.'",
+    "new": "'날씨 수정에서 설정해 주세요.'"
+  },
+  {
+    "old": "$('#closetEmpty').hidden=items.length>0;$('#closetGrid')",
+    "new": "$('#closetEmpty').hidden=items.length>0;$('#closetEmpty').textContent=S.items.length?'조건에 맞는 옷이 없어요. 검색어나 분류를 확인해 주세요.':'아직 등록한 옷이 없어요. 옷 추가를 눌러 주세요.';$('#closetGrid')"
+  },
+  {
+    "old": "function renderSelection(){",
+    "new": "let recommendationReasons;function renderSelection(){"
+  },
+  {
+    "old": "$('#selection').innerHTML=S.selection.map((x,i)=>",
+    "new": "const reason=recommendationReasons?.(S.applied,{type:'',item:null});if(reason?.weather)$('#resultDescription').textContent+=` 추천 당시 날씨 이유: ${reason.weather}`;$('#selection').innerHTML=S.selection.map((x,i)=>"
+  },
+  {
+    "old": "`${x.type}을 추가해 주세요`",
+    "new": "`${x.type} · 옷을 추가해 주세요`"
+  },
+  {
+    "old": "<p>${x.item?'직접 등록한 아이템':'해당 분류의 보유 아이템이 없어요.'}</p>",
+    "new": "<p>${x.item?escapeHtml(recommendationReasons?.(S.applied,x).item||'직접 등록한 아이템'):'해당 분류의 보유 아이템이 없어요.'}</p>"
+  },
+  {
+    "old": "const {installPhase41to43}=await import('../dist/ui/phase41-43.js');weatherController=",
+    "new": "const {installPhase41to43}=await import('../dist/ui/phase41-43.js');({recommendationReasons}=await import('../dist/application/recommendation/reasons.js'));weatherController="
+  },
+  {
     "old": "function renderCloset(){filterButtons();let items=S.items.filter(x=>S.filter==='전체'||x.type===S.filter);",
     "new": "let enhancements;function renderCloset(){filterButtons();let items=enhancements?enhancements.searchItems(S.items,S.filter):S.items.filter(x=>S.filter==='전체'||x.type===S.filter);"
   },

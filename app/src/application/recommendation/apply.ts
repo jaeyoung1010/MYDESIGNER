@@ -19,7 +19,7 @@ export function applyRecommendation(store:Store,draft:RecommendationDraft,raw:st
  guard();
  const types=[...new Set([...response.items.map(i=>i.category),...response.missingCategories])];
  const selection=types.map(type=>({type,item:state.items.find(x=>x.id===response.items.find(i=>i.category===type)?.itemId)??null}));
- const applied={weather:{...draft.weather},occasion:draft.occasion,mood:draft.mood,note:draft.note,date:new Date(draft.createdAt).toDateString(),origin:'chatgpt_manual',requestId:draft.requestId,response};
+ const applied={weather:{...draft.weather},occasion:draft.occasion,mood:draft.mood,note:draft.note,date:new Date(draft.createdAt).toDateString(),origin:'chatgpt_manual',requestId:draft.requestId,response,recommendationSnapshots:structuredClone(selection.flatMap(slot=>slot.item?[slot.item]:[]))};
  return store.write({selection,applied,result:state.result?{...state.result,stale:true}:null},guard).then(ok=>{if(!ok)throw new Error('추천을 저장하지 못했습니다.');});
 }
 export function replaceSelection(source:readonly Slot[],index:number,id:string,items:readonly Item[]):Slot[] {
