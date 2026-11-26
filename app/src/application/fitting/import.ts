@@ -9,12 +9,13 @@ export function captureFittingContext(state:FittingState,sample:string):FittingC
  const selected=state.fitSelections.map(id=>{const item=state.items.find(i=>i.id===id);if(!item)throw new Error('선택한 옷을 찾을 수 없습니다.');return copyItem(item);});
  const parent=state.base?(state.result?.id===state.baseResultId?state.result:state.fittingHistory?.find(x=>x.id===state.baseResultId)):null;
  if(state.base&&(!parent||parent.image!==state.base))throw new Error('기준 피팅을 찾을 수 없습니다. 다시 선택해 주세요.');
+ if(parent&&((parent.modelImage&&parent.modelImage!==(state.model??sample))||(parent.modelId&&parent.modelId!==(state.modelId??(state.model?'legacy-model':'sample-model')))))throw new Error('현재 모델과 다른 모델의 피팅입니다.');
  return {modelId:state.modelId??(state.model?'legacy-model':'sample-model'),modelImage:state.model??sample,base:state.base??null,parentId:parent?.id??null,previousImage:state.result?.image??null,previousId:state.result?.id??null,selected,parentItems:parent?.itemSnapshots?.map(copyItem)??[],inheritedUnknown:!!parent&&(!parent.itemSnapshots||!!parent.inheritedUnknown)};
 }
 function signature(context:FittingContext):string{return JSON.stringify(context);}
 export function createFittingImport(store:FittingStore,ids:{next():string},clock:{now():number},sample:string) {
  return {async use(context:FittingContext,prepared:{image:string;original:Blob;preview:Blob}):Promise<FittingResult>{
-  const guard=()=>{if(signature(captureFittingContext(store.read(),sample))!==signature(context))throw new Error('피팅 선택이나 기준이 변경되었어요. 다시 확인해 주세요.');};guard();
+  const previous=store.read(),oldResult=previous.result,oldHistory=previous.fittingHistory;const guard=()=>{const latest=store.read();if(latest.result!==oldResult||latest.fittingHistory!==oldHistory||signature(captureFittingContext(latest,sample))!==signature(context))throw new Error('피팅 선택이나 기준이 변경되었어요. 다시 확인해 주세요.');};guard();
   const old=store.read().result;const combined=context.parentItems.filter(previous=>!context.selected.some(item=>item.type===previous.type)).concat(context.selected).map(copyItem);
   const result:FittingResult={id:ids.next(),image:prepared.image,original:prepared.original,preview:prepared.preview,itemIds:combined.map(item=>item.id),itemSnapshots:combined,changedItems:context.selected.map(copyItem),modelId:context.modelId,modelImage:context.modelImage,parentId:context.parentId,time:clock.now(),stale:false,inheritedUnknown:context.inheritedUnknown};
   const history=[...(store.read().fittingHistory??[])];if(old&&!history.some(item=>item.id&&item.id===old.id))history.push(old);

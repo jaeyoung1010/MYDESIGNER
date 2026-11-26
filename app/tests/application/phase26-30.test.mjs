@@ -28,3 +28,17 @@ test('현재 조합과 다른 피팅은 사용자 확인 전 저장하지 않는
  const s=setup();s.set({result:{id:'f',image,itemIds:['shirt'],itemSnapshots:[items[1]],modelId:'sample-model',modelImage:'sample',stale:true}});const manager=createLookManager(s.store,{next:()=> 'look'},{now:()=>100},async()=>image,'sample');
  await assert.rejects(()=>manager.save('코디',false));await manager.save('코디',true);assert.equal(s.read().looks[0].fittingStatus,'mismatch');
 });
+test('같은 사진이어도 다른 모델의 피팅은 현재 모델의 기준이 될 수 없다',async()=>{
+ const {selectFittingBase}=await import('../../dist/application/fitting/history.js');const s=initial();s.model='same';s.modelId='model-new';const old={id:'old',image:'fit',itemIds:[],modelId:'model-old',modelImage:'same'};assert.throws(()=>selectFittingBase(s,old,{next:()=> 'x'},'sample'),/다른 모델/);
+});
+test('코디 삭제가 대기하는 동안 다른 코디가 추가되면 삭제를 중단한다',async()=>{
+ const {deleteLook}=await import('../../dist/application/looks/delete-look.js');let state={looks:[{id:'one'}]};let release;const gate=new Promise(r=>release=r);const store={read:()=>state,write:async(patch,guard)=>{await gate;guard();state={...state,...patch};return true}};
+ const pending=deleteLook(store,'one');state.looks=[...state.looks,{id:'two'}];release();await assert.rejects(pending,/변경/);assert.equal(state.looks.length,2);
+});
+test('저장 대화상자를 연 후 코디가 바뀌면 이전 확인으로 저장하지 않는다',async()=>{
+ const {lookStateSignature}=await import('../../dist/application/looks/save-look.js');const s=setup(),expected=lookStateSignature(s.read());s.set({selection:[{type:'상의',item:items[1]}]});const manager=createLookManager(s.store,{next:()=> 'x'},{now:()=>100},async()=>image,'sample');await assert.rejects(()=>manager.save('코디',true,expected),/변경/);assert.equal(s.read().looks.length,0);
+});
+test('저장 당시 조건과 원래 추천 조건이 달라져도 두 정보를 각각 보존한다',async()=>{
+ const s=setup();s.set({weather:{temp:3,condition:'비'},occasion:'약속',mood:'클래식',note:'변경된 메모'});const manager=createLookManager(s.store,{next:()=> 'x'},{now:()=>100},async()=>image,'sample');await manager.save('코디',false);
+ assert.equal(s.read().looks[0].conditions.weather.temp,3);assert.equal(s.read().looks[0].conditions.note,'변경된 메모');assert.equal(s.read().looks[0].applied.weather.temp,12);
+});
