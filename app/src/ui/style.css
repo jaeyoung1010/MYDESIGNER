@@ -18,3 +18,27 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 
 /* 사진 다운로드 동작을 각각 구분하고 긴 이름도 화면에 맞춥니다. */
 .download-list{display:flex;flex-direction:column;align-items:flex-start;gap:8px}.download-list button{text-align:left;max-width:100%;overflow-wrap:anywhere;min-height:44px}.weather-text small,.download-list p,#deleteFittingTitle + p{word-break:keep-all;overflow-wrap:break-word}.section-head>div{min-width:0}.section-head p,.item-card p{overflow-wrap:anywhere}
+
+/* 두 탭이 같은 그리드 폭을 유지하도록 콘텐츠의 최소 너비를 리셋합니다. */
+.dashboard{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.dashboard>div{min-width:0}
+.fit-list{min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-gutter:stable}
+
+/* 피팅 카테고리 아이콘과 결과 상태 */
+.fit-categories{display:flex;gap:8px;min-width:0;overflow-x:auto;overflow-y:hidden;padding:4px 0 12px;scroll-snap-type:x proximity;scrollbar-gutter:stable}
+.fit-category{display:flex;flex:0 0 76px;min-height:68px;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:1px solid #dcdad2;background:#fff;color:#4d4b46;padding:8px 6px;font-size:11px;scroll-snap-align:start;transition:background-color 150ms ease-out,color 150ms ease-out,box-shadow 150ms ease-out,scale 150ms ease-out}
+.fit-category:hover{box-shadow:0 3px 10px #1b1b1917}
+.fit-category:active{scale:.97}
+.fit-category[aria-pressed=true]{background:#1e1e1c;border-color:#1e1e1c;color:#fff;box-shadow:0 4px 12px #1b1b1930}
+.fit-category-icon{display:grid;place-items:center;width:26px;height:26px}
+.fit-category-icon svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.5}
+.fit-category small{font-size:9px;opacity:.72}
+.fit-list{scroll-snap-type:x proximity}
+.fit-list>button{scroll-snap-align:start}
+.item-img.fit-image-button{appearance:none;width:100%;padding:0;border:0;border-radius:0;background:#ebeae5;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:box-shadow 150ms ease-out,scale 150ms ease-out}
+.item-img.fit-image-button:hover{box-shadow:inset 0 0 0 2px #846f58}
+.item-img.fit-image-button:active{scale:.985}
+.item-img.fit-image-button:focus-visible{outline:2px solid #846f58;outline-offset:3px}
+.stage-img{isolation:isolate}
+.stage-meta,.stage-bottom{z-index:3}
+@media (prefers-reduced-motion:reduce){.fit-category,.item-img.fit-image-button{transition:none}}

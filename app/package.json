@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test tests/**/*.test.mjs",
-    "start": "npm run build && python3 -m http.server 4173 --bind 127.0.0.1"
+    "start": "npm run build && node server.mjs"
   },
   "devDependencies": {
     "axe-core": "^4.10.3",

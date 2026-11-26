@@ -7,7 +7,7 @@ interface Store {read():State;write(patch:object,guard?:()=>void):Promise<boolea
 export function fittingMatchesSelection(state:State,sample:string):boolean {
  const r=state.result;if(!r||state.showOriginal)return true;
  if(r.stale||r.inheritedUnknown||!r.itemSnapshots||r.modelImage!==(state.model??sample)||r.modelId!==(state.modelId??(state.model?'legacy-model':'sample-model')))return false;
- const relevant=state.selection?(state.selection.filter(x=>['상의','하의','아우터'].includes(x.type)&&x.item).map(x=>x.item!)):(state.fitSelections??[]).flatMap(id=>{const item=state.items.find(x=>x.id===id);return item?[item]:[]});
+ const relevant=state.selection?(state.selection.filter(x=>['상의','하의','아우터','신발','모자','가방'].includes(x.type)&&x.item).map(x=>x.item!)):(state.fitSelections??[]).flatMap(id=>{const item=state.items.find(x=>x.id===id);return item?[item]:[]});
  return relevant.length===r.itemSnapshots.length&&relevant.every(item=>r.itemSnapshots!.some(old=>old.id===item.id&&old.name===item.name&&old.type===item.type&&JSON.stringify(old.photos)===JSON.stringify(item.photos)));
 }
 export function lookStateSignature(state:State):string {return JSON.stringify({selection:state.selection,applied:state.applied,weather:state.weather,occasion:state.occasion,mood:state.mood,note:state.note,model:state.model,modelId:state.modelId,result:state.result,showOriginal:state.showOriginal,looks:state.looks.map(x=>x.id)});}
