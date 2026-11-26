@@ -1,0 +1,46 @@
+import { prepareRecommendation, type BriefInput, type RecommendationDraft } from '../application/recommendation/prepare.js';
+import { recommendationPrompt } from '../adapters/ai/manual-recommendation.js';
+import { CATEGORIES } from '../domain/types.js';
+interface PhotoAttachment {itemId:string; index:number; src:string; name:string}
+interface SavedDraft {draft:RecommendationDraft; photos:PhotoAttachment[]}
+interface Dependencies {read():BriefInput & {recommendationDraft?:SavedDraft};write(patch:object,message:string):Promise<boolean>;nextId():string;notify(message:string):void}
+const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+export function installRecommendation(deps:Dependencies):void {
+ const button=document.querySelector<HTMLButtonElement>('#recommend')!;
+ const local=document.createElement('button'); local.id='localRecommend'; local.type='button';local.className='btn light full';local.textContent='보유 옷으로 간단히 조합하기';button.after(local);
+ local.onclick=button.onclick;button.onclick=()=>open();button.textContent='ChatGPT 추천 요청 준비 →';
+ const hint=document.querySelector<HTMLElement>('#noteCount')?.parentElement;if(hint)hint.innerHTML='메모는 선택 사항이며 요청 자료에 포함됩니다. <span id="noteCount">0 / 500</span>';
+ const dialog=document.createElement('dialog');dialog.setAttribute('aria-labelledby','exchangeTitle');document.body.append(dialog);
+ let dirty=false,busy=false;
+ function requestClose(){if(busy)return false;if(!dirty)return true;return confirm('저장하지 않은 선택을 버릴까요? 저장된 초안은 유지됩니다.');}
+ dialog.addEventListener('cancel',e=>{if(!requestClose())e.preventDefault();});
+ window.addEventListener('beforeunload',e=>{if(dialog.open&&dirty){e.preventDefault();e.returnValue='';}});
+ function close(){if(requestClose()){dirty=false;dialog.close();}}
+ function open(){
+  const state=deps.read();const existing=state.recommendationDraft;
+  dialog.innerHTML=`<div class="dialog-inner"><div class="dialog-header"><h2 id="exchangeTitle">ChatGPT 추천 요청 준비</h2><button type="button" class="x" id="exchangeClose" aria-label="닫기">×</button></div><p class="hint">아래 내용을 확인한 뒤 직접 복사해 ChatGPT에 붙여넣어 주세요. 위치 좌표와 주소는 포함되지 않습니다. 사진은 선택 후 직접 저장하고 첨부해야 합니다.</p><div id="exchangePreview"></div><form id="exchangeForm" aria-labelledby="exchangeTitle"><p><strong>현재 조건</strong><br>${state.weather?`${esc(state.weather.temp)}° · ${esc(state.weather.condition)} · 습도 ${esc(state.weather.humidity)}%`:'날씨를 먼저 설정해 주세요.'} / ${esc(state.occasion)} / ${esc(state.mood)}<br>메모: ${esc(state.note || '없음')}</p><fieldset><legend>전송할 옷과 사진</legend>${state.items.length?state.items.map((item,i)=>`<div class="panel-note"><label><input type="checkbox" name="include" value="${i}" checked> ${esc(item.name)} · ${esc(item.type)} · ID ${esc(item.id)}</label> <label><input type="checkbox" name="excludeItem" value="${i}"> 추천에서 제외</label><div>${item.photos.map((_,j)=>`<label><input type="checkbox" name="photo" value="${i}:${j}"> 사진 ${j+1}</label> `).join('')}</div></div>`).join(''):'옷을 먼저 등록해 주세요.'}</fieldset><fieldset><legend>추천에서 제외할 분류</legend>${CATEGORIES.map((category,i)=>`<label><input type="checkbox" name="excludeCategory" value="${i}"> ${esc(category)}</label> `).join('')}</fieldset><p id="exchangeError" role="status" tabindex="-1"></p><button type="submit" class="btn">요청문 만들고 초안 저장</button></form></div>`;
+  const form=dialog.querySelector<HTMLFormElement>('#exchangeForm')!,preview=dialog.querySelector<HTMLElement>('#exchangePreview')!;
+  dialog.querySelector<HTMLButtonElement>('#exchangeClose')!.onclick=close;
+  form.onchange=()=>{dirty=true};
+  if(existing)show(existing,preview,'이전에 저장한 초안입니다. 현재 조건과 다를 수 있습니다.');
+  form.onsubmit=async e=>{e.preventDefault();if(busy)return;const indexes=(name:string)=>Array.from(form.querySelectorAll<HTMLInputElement>(`[name="${name}"]:checked`)).map(x=>Number(x.value));
+   const include=indexes('include').map(i=>state.items[i].id),excludeItems=indexes('excludeItem').map(i=>state.items[i].id),excludeCategories=indexes('excludeCategory').map(i=>CATEGORIES[i]);
+   const photos=Array.from(form.querySelectorAll<HTMLInputElement>('[name="photo"]:checked')).map(x=>{const [i,j]=x.value.split(':').map(Number);const item=state.items[i];return {itemId:item.id,index:j,src:item.photos[j],name:item.name};}).filter(p=>include.includes(p.itemId));
+   try {
+    const draft=prepareRecommendation(state,{include,excludeItems,excludeCategories,photos:photos.map(p=>p.itemId)},{next:deps.nextId},{now:Date.now});
+    const saved={draft,photos};busy=true;form.inert=true;
+    if(!await deps.write({recommendationDraft:saved},'추천 초안을 저장했어요.'))throw new Error('초안을 저장하지 못했어요.');
+    dirty=false;show(saved,preview,'저장된 요청 자료를 확인하고 복사해 주세요.');
+   } catch(error){const msg=dialog.querySelector<HTMLElement>('#exchangeError')!;msg.textContent=error instanceof Error?error.message:'초안을 만들지 못했어요.';msg.focus();}
+   finally{busy=false;form.inert=false;}
+  };
+  dirty=false;dialog.showModal();
+ }
+ function show(saved:SavedDraft,preview:HTMLElement,label:string){
+  preview.innerHTML=`<section class="panel-note"><p>${esc(label)}</p><p>요청 ID: ${esc(saved.draft.requestId)} · ${esc(saved.draft.occasion)} · ${esc(saved.draft.mood)} · ${esc(saved.draft.weather.temp)}°${saved.draft.weatherStale?' · 60분 이상 지난 날씨':''}<br>메모: ${esc(saved.draft.note||'없음')}</p><p>전송 옷: ${saved.draft.items.map(i=>`${esc(i.name)} (${esc(i.id)})`).join(', ')}<br>제외 옷 ID: ${saved.draft.excludedItemIds.map(esc).join(', ')||'없음'} / 제외 분류: ${saved.draft.excludedCategories.map(esc).join(', ')||'없음'}</p><p>선택한 사진은 아래에서 저장한 뒤 ChatGPT에 직접 첨부해 주세요.</p><div>${saved.photos.map(p=>`<a href="${esc(p.src)}" download="${esc(p.name)}-${p.index+1}.png">${esc(p.name)} 사진 ${p.index+1} 저장</a><br>`).join('')||'선택한 사진 없음'}</div><label class="field">추천 요청문<textarea id="recommendationPrompt" readonly rows="9"></textarea></label><div class="buttons"><button type="button" class="btn light" id="copyRecommendation" command="--copy" commandfor="recommendationPrompt">요청문 복사</button><a class="btn" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT 열기 ↗</a></div><p id="copyStatus" role="status"></p><p class="hint">응답을 앱에 가져와 검증하는 기능은 다음 단계에서 제공됩니다.</p></section>`;
+  const text=preview.querySelector<HTMLTextAreaElement>('#recommendationPrompt')!,copy=preview.querySelector<HTMLButtonElement>('#copyRecommendation')!,status=preview.querySelector<HTMLElement>('#copyStatus')!;
+  text.value=recommendationPrompt(saved.draft)+`\n\n별도 첨부 예정 사진: ${saved.photos.map(p=>`${p.itemId}의 ${p.index+1}번`).join(', ')||'없음'}`;
+  const copyText=async()=>{try{await navigator.clipboard.writeText(text.value);status.textContent='요청문을 복사했어요.';}catch{text.focus();text.select();status.textContent='복사하지 못했어요. 선택된 요청문을 직접 복사해 주세요.';}};
+  if('CommandEvent' in window)text.addEventListener('command',event=>{if((event as Event & {command:string}).command==='--copy')void copyText();});else copy.onclick=()=>void copyText();
+ }
+}

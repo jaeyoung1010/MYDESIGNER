@@ -8,7 +8,7 @@ type State = ReturnType<WardrobeStore['read']> & { weather: ManualWeather | null
 interface Dependencies {
  read(): State; write(patch: object, message: string): Promise<boolean>; nextId(): string;
  open(title: string, html: string): void; fileData(file: File, done: (value: {original: Blob; preview: Blob}) => void): Promise<string>;
- locate(): void; cancelWeather(): void;
+ locate(): void; cancelWeather(): void; manualWeather(weather: ManualWeather): Promise<boolean>;
 }
 const get = <T extends HTMLElement>(selector: string): T => {
  const value = document.querySelector<T>(selector); if (!value) throw new Error(`Missing ${selector}`); return value;
@@ -74,11 +74,11 @@ export function installWardrobeWeather(deps: Dependencies): void {
  get('#addItem').onclick = () => form();
  get('#weatherEdit').onclick = () => {
    const w=deps.read().weather;
-   deps.open('날씨 설정', `<p class="hint">현재 위치를 사용하면 날씨 조회를 위해 좌표가 Open-Meteo에 전달됩니다. 직접 입력할 수도 있어요.</p><form id="weatherForm" aria-labelledby="modalTitle" novalidate><label class="field">기온 °C<input type="number" name="temp" min="-50" max="60" step="1" required value="${w?.temp ?? ''}" autofocus></label><label class="field">습도 %<input type="number" name="humidity" min="0" max="100" step="1" required value="${w?.humidity ?? ''}"></label><label class="field">날씨<select name="condition">${['맑음','흐림','비','눈'].map(x=>`<option ${x===w?.condition?'selected':''}>${x}</option>`).join('')}</select></label><div class="buttons"><button class="btn" type="submit">직접 설정 적용</button><button type="button" class="btn light" id="locate">현재 위치 날씨 사용</button><button type="button" class="btn light" id="cancelWeather">취소</button></div><p class="hint" id="weatherError" role="status" tabindex="-1"></p></form>`);
+   deps.open('날씨 설정', `<p class="hint">현재 위치를 사용하면 소수점 세 자리 좌표가 <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>에 전달됩니다. 날씨는 예보 모델 값이며 직접 입력할 수도 있어요.</p><form id="weatherForm" aria-labelledby="modalTitle" novalidate><label class="field">기온 °C<input type="number" name="temp" min="-50" max="60" step="1" required value="${w?.temp ?? ''}" autofocus></label><label class="field">습도 %<input type="number" name="humidity" min="0" max="100" step="1" required value="${w?.humidity ?? ''}"></label><label class="field">날씨<select name="condition">${['맑음','흐림','비','눈'].map(x=>`<option ${x===w?.condition?'selected':''}>${x}</option>`).join('')}</select></label><div class="buttons"><button class="btn" type="submit">직접 설정 적용</button><button type="button" class="btn light" id="locate">현재 위치 날씨 사용</button><button type="button" class="btn light" id="cancelWeather">취소</button></div><p class="hint" id="weatherError" role="status" tabindex="-1"></p></form>`);
    let weatherBusy=false; requestClose=()=>!weatherBusy;
    get('#cancelWeather').onclick=()=>{if (!weatherBusy) close();};
    get('#locate').onclick=()=>{if (!weatherBusy) deps.locate();};
-   const weather=createManualWeather({write: patch=>deps.write(patch,'날씨를 적용했어요.')},{now:Date.now});
+   const weather=createManualWeather({write: patch=>deps.manualWeather(patch.weather)},{now:Date.now});
    get<HTMLFormElement>('#weatherForm').onsubmit=async e=>{ e.preventDefault(); if (weatherBusy) return; weatherBusy=true; const f=e.currentTarget as HTMLFormElement; deps.cancelWeather(); try { await weather.apply({temp:(f.elements.namedItem('temp') as HTMLInputElement).value,humidity:(f.elements.namedItem('humidity') as HTMLInputElement).value,condition:(f.elements.namedItem('condition') as HTMLSelectElement).value}); close(); if(deps.read().selection) get('#briefResult').textContent='날씨가 변경되었어요. 다시 추천받아 주세요.'; } catch(error) { get('#weatherError').textContent=error instanceof Error?error.message:'날씨를 저장하지 못했습니다.'; get('#weatherError').focus(); } finally { weatherBusy=false; } };
  };
 }
