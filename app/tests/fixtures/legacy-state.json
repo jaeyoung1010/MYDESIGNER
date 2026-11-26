@@ -1,0 +1,5 @@
+{
+  "items": [{"id":"synthetic-item-1","name":"예시 셔츠","type":"상의","photos":["data:image/png;base64,iVBORw0KGgo="],"url":""}],
+  "looks": [{"id":"synthetic-look-1","name":"예시 코디","selection":[{"type":"상의","item":{"id":"synthetic-item-1","name":"예시 셔츠","type":"상의","photos":["data:image/png;base64,iVBORw0KGgo="]}}],"image":"data:image/png;base64,iVBORw0KGgo="}],
+  "model":"data:image/png;base64,iVBORw0KGgo=","result":null
+}
