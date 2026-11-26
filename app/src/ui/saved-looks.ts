@@ -1,0 +1,31 @@
+import {createLookManager,fittingMatchesSelection,type Look} from '../application/looks/save-look.js';
+import {deleteLook} from '../application/looks/delete-look.js';
+import {snapshotImage} from './snapshot.js';
+import type {FittingItem,FittingResult} from '../application/fitting/import.js';
+interface State {items:FittingItem[];model:string|null;modelId?:string;result:FittingResult|null;selection:{type:string;item:FittingItem|null}[]|null;applied:Record<string,unknown>|null;looks:Look[];showOriginal?:boolean}
+interface Dependencies {read():State;write(patch:object,message:string,guard?:()=>void):Promise<boolean>;nextId():string;sample:string;open(title:string,html:string):void;fileData(file:Blob):Promise<string>;close():void;notify(message:string):void}
+export function installSavedLooks(deps:Dependencies):void {
+ const store={read:deps.read,write:(patch:object,guard?:()=>void)=>deps.write(patch,'코디를 저장했어요.',guard)};
+ const manager=createLookManager(store,{next:deps.nextId},{now:Date.now},()=>snapshotImage(deps.sample,deps.sample,async()=>{const response=await fetch(deps.sample);if(!response.ok)throw new Error('예시 모델 사진을 읽지 못했어요.');return deps.fileData(await response.blob());}),deps.sample);
+ document.querySelector<HTMLButtonElement>('#saveLook')!.onclick=()=>{
+  const state=deps.read();if(!state.selection?.some(x=>x.item)){deps.notify('먼저 옷이 포함된 코디를 준비해 주세요.');return;}
+  const mismatch=!!state.result&&!state.showOriginal&&!fittingMatchesSelection(state,deps.sample);
+  deps.open('코디 저장',`<form id="saveForm" aria-labelledby="modalTitle" novalidate><label class="field">코디 이름<input name="name" maxlength="50" required></label><p class="hint">현재 옷 구성과 조건, 표시된 모델 또는 피팅이 함께 저장됩니다.</p>${mismatch?'<p>현재 코디와 표시된 피팅이 다릅니다. 이미지는 그대로 저장됩니다.</p><label><input type="checkbox" id="acceptMismatch"> 차이를 확인하고 저장</label>':''}<p id="saveLookError" role="status" tabindex="-1"></p><button class="btn" type="submit">코디 저장</button></form>`);
+  const form=document.querySelector<HTMLFormElement>('#saveForm')!,name=form.elements.namedItem('name') as HTMLInputElement;name.value=`오늘의 코디 · ${new Date().toLocaleDateString('ko-KR')}`;
+  let busy=false;form.onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;const button=form.querySelector<HTMLButtonElement>('button[type=submit]')!;button.disabled=true;
+   try{const accept=document.querySelector<HTMLInputElement>('#acceptMismatch')?.checked??false;await manager.save(name.value,accept);deps.close();}
+   catch(error){const msg=document.querySelector<HTMLElement>('#saveLookError')!;msg.textContent=error instanceof Error?error.message:'저장하지 못했어요.';msg.focus();}finally{busy=false;button.disabled=false;}
+  };
+ };
+ const grid=document.querySelector<HTMLElement>('#savedGrid')!;
+ grid.onclick=async event=>{
+  const target=event.target as Element,del=target.closest<HTMLButtonElement>('[data-delete]'),view=target.closest<HTMLButtonElement>('[data-view]');
+  if(del?.dataset.delete){if(!confirm('이 코디를 삭제할까요? 다른 코디와 원본 사진은 유지됩니다.'))return;try{await deleteLook({read:deps.read,write:(patch,guard)=>deps.write(patch,'코디를 삭제했어요.',guard)},del.dataset.delete);}catch(error){deps.notify(error instanceof Error?error.message:'삭제하지 못했어요.');}return;}
+  if(!view?.dataset.view)return;const look=deps.read().looks.find(x=>x.id===view.dataset.view);if(!look)return;
+  deps.open(look.name,'<div id="savedLookDetail"></div>');const box=document.querySelector<HTMLElement>('#savedLookDetail')!;
+  const picture=document.createElement('img');picture.src=look.image;picture.alt='저장 당시 모델 또는 피팅 이미지';picture.style.cssText='max-width:100%;max-height:350px;display:block;margin:auto';box.append(picture);
+  const applied=look.applied as {weather?:{temp?:number;condition?:string;humidity?:number};occasion?:string;mood?:string;note?:string};
+  const p=document.createElement('p');p.className='hint';const status=look.fittingStatus==='none'?'피팅 이미지 없음':look.fittingStatus==='mismatch'?'저장 당시 코디와 피팅이 다름':look.fittingStatus==='match'?'저장 당시 코디와 피팅 일치':'저장된 이미지';p.textContent=`${look.imageLabel} · ${status} · ${new Date(look.time).toLocaleString('ko-KR')} / ${applied.weather?.temp??'?'}° · ${applied.weather?.condition??''} · 습도 ${applied.weather?.humidity??'?'}% / ${applied.occasion??''} · ${applied.mood??''} / 메모: ${applied.note||'없음'}`;box.append(p);
+  for(const slot of look.selection){const row=document.createElement('div');row.className='list-row';const details=document.createElement('div');const removed=slot.item&&!deps.read().items.some(x=>x.id===slot.item!.id);details.textContent=`${slot.type} · ${slot.item?.name??'등록된 옷 없음'}${removed?' · 옷장에서 삭제됨':''}`;row.append(details);box.append(row);for(const [index,src] of (slot.item?.photos??[]).entries()){const img=document.createElement('img');img.src=src;img.alt=`${slot.item?.name} 저장 당시 사진 ${index+1}`;img.style.cssText='max-width:110px;max-height:110px;object-fit:cover';box.append(img);}}
+ };
+}

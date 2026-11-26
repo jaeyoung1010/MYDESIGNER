@@ -1,4 +1,4 @@
-# MYDESIGNER — Phase 1~25 작업본
+# MYDESIGNER — Phase 1~30 작업본
 
 기존 시안의 화면과 기능을 보존하면서 개발용 구조, 메뉴·탭, 도메인 자료형과 입력 규칙을 마련한 작업본입니다. 앱의 옷장·날씨·피팅·내보내기 등은 아직 원본 시안의 구현입니다. 이름·분류·URL 검증과 사진 순서 편집, 옷장 및 수동 날씨 입력을 기존 화면에 연결했습니다. 이미지 검증과 모델 이력 보존은 기존 화면에 연결했습니다. ChatGPT 추천 요청은 직접 복사해 전달할 수 있습니다. 응답을 직접 붙여넣어 검증·확인한 뒤 적용할 수 있습니다. 자동 연동과 백업 복원은 아직 구현하지 않았습니다.
 
@@ -22,4 +22,4 @@ npm start
 
 ## 검증
 
-`npm test`는 TypeScript 빌드와 도메인 규칙, 메뉴·탭, 시안 보존 및 예시 이미지 스냅샷 테스트를 실행합니다. 실제 브라우저의 별도 시험 저장소에서 일부 저장·롤백과 모델 등록을 확인했습니다. 자세한 결과와 미검증 항목은 `docs/phase21-25.md`, `docs/phase16-20.md`, `docs/phase11-15.md`, `docs/phase6-10.md`, `docs/baseline.md`와 `docs/legacy-data.md`를 참고하세요.
+`npm test`는 TypeScript 빌드와 도메인 규칙, 메뉴·탭, 시안 보존 및 예시 이미지 스냅샷 테스트를 실행합니다. 실제 브라우저의 별도 시험 저장소에서 일부 저장·롤백과 모델 등록을 확인했습니다. 자세한 결과와 미검증 항목은 `docs/phase26-30.md`, `docs/phase21-25.md`, `docs/phase16-20.md`, `docs/phase11-15.md`, `docs/phase6-10.md`, `docs/baseline.md`와 `docs/legacy-data.md`를 참고하세요.
