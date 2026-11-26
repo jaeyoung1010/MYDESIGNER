@@ -11,3 +11,8 @@ test('권한 거부, 네트워크 오류, 알 수 없는 코드·누락 값을 �
  await assert.rejects(()=>createOpenMeteo(position,async()=>{throw Error('offline')}).fetch());
  for(const value of [{...ok.current,weather_code:999},{...ok.current,temperature_2m:null},{...ok.current,time:null}])await assert.rejects(()=>createOpenMeteo(position,async()=>({ok:true,json:async()=>({current:value})})).fetch());
 });
+test('응답 본문이 지연되어도 제한 시간 뒤 중단된다',async()=>{
+ const {browserFetch}=await import('../../dist/adapters/weather/open-meteo.js');const original=globalThis.fetch;
+ globalThis.fetch=async (_url,options)=>({ok:true,json:()=>new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(Error('timeout'))))});
+ try {const response=await browserFetch('https://example.test',10);await assert.rejects(()=>response.json(),/시간이 초과/);} finally {globalThis.fetch=original}
+});
