@@ -2,6 +2,9 @@ import { createServer as createHttpServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+import { randomBytes } from 'node:crypto';
 
 const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4173);
@@ -11,6 +14,35 @@ const MAX_IMAGES = 7;
 const DEFAULT_MODEL = process.env.OPENAI_IMAGE_MODEL || 'gpt-image-2.5-sunburst';
 const ALLOWED_TYPES = new Set(['아우터', '상의', '하의', '신발', '모자', '가방']);
 const MIME_EXTENSIONS = { 'text/html': '.html', 'text/css': '.css', 'application/javascript': '.js', 'text/javascript': '.js', 'application/json': '.json', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/svg+xml': '.svg', 'font/woff2': '.woff2' };
+const execFileAsync = promisify(execFile);
+const KEYCHAIN_SERVICE = 'com.mydesigner.openai-api';
+const KEYCHAIN_ACCOUNT = 'openai-api-key';
+
+export function createKeyStore() {
+  const args = ['-s', KEYCHAIN_SERVICE, '-a', KEYCHAIN_ACCOUNT];
+  async function find(secret = false) {
+    try { const result = await execFileAsync('/usr/bin/security', ['find-generic-password', ...args, ...(secret ? ['-w'] : [])], { timeout: 15000 }); return secret ? result.stdout.trim() : true; }
+    catch (error) { if (error.code === 44) return secret ? null : false; throw new Error('Mac 키체인에 접근하지 못했어요. 키체인이 잠겨 있는지 확인해 주세요.'); }
+  }
+  return {
+    exists: () => find(),
+    get: () => find(true),
+    async set(key) {
+      if (!/^sk-[A-Za-z0-9_-]{10,512}$/.test(key)) throw Object.assign(new Error('올바른 OpenAI API 키를 입력해 주세요.'), { statusCode: 400 });
+      await new Promise((resolve, reject) => {
+        const child = spawn('/usr/bin/security', ['-i'], { stdio: ['pipe', 'ignore', 'ignore'] });
+        let settled = false;
+        const finish = error => { if (settled) return; settled = true; clearTimeout(timer); error ? reject(error) : resolve(); };
+        const timer = setTimeout(() => { child.kill(); finish(new Error('키체인 저장 시간이 초과됐어요.')); }, 15000);
+        child.on('error', () => finish(new Error('Mac 키체인을 열지 못했어요.')));
+        child.on('close', code => finish(code === 0 ? null : new Error('Mac 키체인에 저장하지 못했어요.')));
+        child.stdin.on('error', () => finish(new Error('Mac 키체인에 저장하지 못했어요.')));
+        child.stdin.end(`add-generic-password -U -s ${KEYCHAIN_SERVICE} -a ${KEYCHAIN_ACCOUNT} -w ${key}\n`);
+      });
+    },
+    async remove() { try { await execFileAsync('/usr/bin/security', ['delete-generic-password', ...args], { timeout: 15000 }); } catch (error) { if (error.code !== 44) throw new Error('키체인에서 연결을 해제하지 못했어요.'); } },
+  };
+}
 
 function json(response, status, body) {
   const payload = JSON.stringify(body);
@@ -57,7 +89,7 @@ async function readJson(request) {
 
 function extensionFor(mime) { return MIME_EXTENSIONS[mime] || '.bin'; }
 
-export async function generateFittingImage(payload, fetchImpl = fetch) {
+export async function generateFittingImage(payload, fetchImpl = fetch, apiKey = process.env.OPENAI_API_KEY) {
   const form = new FormData();
   form.append('model', DEFAULT_MODEL);
   form.append('quality', process.env.OPENAI_IMAGE_QUALITY || 'medium');
@@ -73,7 +105,7 @@ export async function generateFittingImage(payload, fetchImpl = fetch) {
     'Show the complete head-to-toe model in one coherent photograph with no text, labels, logos, watermark, or duplicate limbs.',
     `Selected menswear: ${garments}.`,
   ].join(' '));
-  const response = await fetchImpl('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, body: form });
+  const response = await fetchImpl('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { authorization: `Bearer ${apiKey}` }, body: form });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message = result?.error?.message || `OpenAI 이미지 요청이 실패했어요 (${response.status}).`;
@@ -102,16 +134,32 @@ async function serveStatic(request, response) {
   } catch { json(response, 404, { error: '파일을 찾지 못했어요.' }); }
 }
 
-export function createServer({ fetchImpl = fetch } = {}) {
+export function createServer({ fetchImpl = fetch, keyStore = createKeyStore() } = {}) {
+  const csrfToken = randomBytes(32).toString('hex');
   return createHttpServer(async (request, response) => {
     try {
       const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
-      if (url.pathname === '/api/fitting' && request.method === 'GET') return json(response, 200, { configured: Boolean(process.env.OPENAI_API_KEY), model: DEFAULT_MODEL });
+      if (url.pathname.startsWith('/api/')) {
+        if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(request.headers.host || '')) return json(response, 403, { error: '로컬 주소에서만 사용할 수 있어요.' });
+        if (request.method !== 'GET' && (request.headers.origin !== `http://${request.headers.host}` || request.headers['x-mydesigner-token'] !== csrfToken || !request.headers['content-type']?.startsWith('application/json'))) return json(response, 403, { error: '요청을 확인할 수 없어요. 페이지를 새로고침해 주세요.' });
+      }
+      if (url.pathname === '/api/settings/openai' && request.method === 'GET') {
+        const stored = await keyStore.exists();
+        return json(response, 200, { configured: stored || Boolean(process.env.OPENAI_API_KEY), source: stored ? 'keychain' : process.env.OPENAI_API_KEY ? 'environment' : null, token: csrfToken });
+      }
+      if (url.pathname === '/api/settings/openai' && request.method === 'POST') {
+        const body = await readJson(request);
+        if (body.action === 'connect') { if (typeof body.key !== 'string') return json(response, 400, { error: 'API 키를 입력해 주세요.' }); await keyStore.set(body.key.trim()); return json(response, 200, { configured: true, source: 'keychain' }); }
+        if (body.action === 'disconnect') { await keyStore.remove(); return json(response, 200, { configured: Boolean(process.env.OPENAI_API_KEY), source: process.env.OPENAI_API_KEY ? 'environment' : null }); }
+        return json(response, 400, { error: '요청을 확인해 주세요.' });
+      }
+      if (url.pathname === '/api/fitting' && request.method === 'GET') return json(response, 200, { configured: await keyStore.exists() || Boolean(process.env.OPENAI_API_KEY), model: DEFAULT_MODEL });
       if (url.pathname === '/api/fitting' && request.method === 'POST') {
-        if (!process.env.OPENAI_API_KEY) return json(response, 503, { error: 'OPENAI_API_KEY가 설정되지 않았어요. 서버를 시작할 때 키를 넣어 주세요.' });
+        const apiKey = await keyStore.get() || process.env.OPENAI_API_KEY;
+        if (!apiKey) return json(response, 503, { error: '설정 화면에서 OpenAI API 키를 연결해 주세요.' });
         const body = await readJson(request);
         const payload = validateFittingRequest(body);
-        const image = await generateFittingImage(payload, fetchImpl);
+        const image = await generateFittingImage(payload, fetchImpl, apiKey);
         return json(response, 200, { image, model: DEFAULT_MODEL });
       }
       if (request.method !== 'GET' && request.method !== 'HEAD') return json(response, 405, { error: '지원하지 않는 요청이에요.' });

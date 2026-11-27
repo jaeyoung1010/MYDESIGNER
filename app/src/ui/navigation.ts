@@ -1,4 +1,4 @@
-export type Page = 'today' | 'closet' | 'saved' | 'settings';
+export type Page = 'home' | 'today' | 'closet' | 'saved' | 'settings';
 export type Tab = 'style' | 'fitting';
 export interface NavigationView {
   showPage(page: Page): void;
@@ -6,7 +6,7 @@ export interface NavigationView {
   scrollTop(): void;
   scrollToFitting(): void;
 }
-const pages: readonly string[] = ['today', 'closet', 'saved', 'settings'];
+const pages: readonly string[] = ['home', 'today', 'closet', 'saved', 'settings'];
 export function createNavigation(view: NavigationView) {
   function selectTab(tab: Tab): void { view.showTab(tab); }
   return {

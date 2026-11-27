@@ -72,6 +72,32 @@ export function installWardrobeWeather(deps: Dependencies): void {
  }
  get('#closetGrid').onclick = e => { const b = (e.target as Element).closest<HTMLButtonElement>('[data-detail]'); if (b?.dataset.detail) detail(b.dataset.detail); };
  get('#addItem').onclick = () => form();
+ const addButton = get<HTMLButtonElement>('#addItem');
+ const deleteButton = document.createElement('button');
+ deleteButton.type = 'button'; deleteButton.id = 'deleteClosetItem'; deleteButton.className = 'btn light'; deleteButton.textContent = '옷 삭제';
+ const actions = document.createElement('div'); actions.className = 'closet-actions';
+ addButton.before(actions); actions.append(addButton, deleteButton);
+ deleteButton.onclick = () => {
+   const items = deps.read().items;
+   deps.open('옷 삭제', items.length ? `<p class="hint">삭제할 옷을 선택해 주세요. 현재 선택에서는 사라지지만 저장한 코디와 피팅 기록은 유지됩니다.</p><form id="deleteClosetForm"><div class="delete-closet-list">${items.map(item => `<label class="delete-closet-option"><input type="radio" name="item" value="${esc(item.id)}"><img src="${esc(item.photos[0])}" alt=""><span>${esc(item.name)}<small>${esc(item.type)}</small></span></label>`).join('')}</div><p id="deleteClosetError" role="status" class="hint"></p><div class="buttons"><button type="submit" class="btn">선택한 옷 삭제</button><button type="button" class="btn light" id="cancelDeleteCloset">취소</button></div></form>` : '<p>삭제할 옷이 없습니다.</p>');
+   if (!items.length) return;
+   const form = get<HTMLFormElement>('#deleteClosetForm');
+   get('#cancelDeleteCloset').onclick = close;
+   let busy = false;
+   requestClose = () => !busy;
+   form.onsubmit = async event => {
+     event.preventDefault(); if (busy) return;
+     const selected = form.querySelector<HTMLInputElement>('input[name="item"]:checked');
+     if (!selected) { get('#deleteClosetError').textContent = '삭제할 옷을 선택해 주세요.'; return; }
+     const item = deps.read().items.find(entry => entry.id === selected.value);
+     if (!item) { get('#deleteClosetError').textContent = '이미 삭제된 옷입니다. 창을 닫고 다시 선택해 주세요.'; return; }
+     if (!confirm(`“${item.name}”을(를) 옷장에서 삭제할까요?`)) return;
+     busy = true; form.inert = true;
+     try { await wardrobe.remove(item.id); close(); }
+     catch (error) { get('#deleteClosetError').textContent = error instanceof Error ? error.message : '삭제하지 못했습니다.'; }
+     finally { busy = false; form.inert = false; }
+   };
+ };
  get('#weatherEdit').onclick = () => {
    const w=deps.read().weather;
    deps.open('날씨 설정', `<p class="hint">현재 위치를 사용하면 소수점 세 자리 좌표가 <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>에 전달됩니다. 날씨는 예보 모델 값이며 직접 입력할 수도 있어요.</p><form id="weatherForm" aria-labelledby="modalTitle" novalidate><label class="field">기온 °C<input type="number" name="temp" min="-50" max="60" step="1" required value="${w?.temp ?? ''}" autofocus></label><label class="field">습도 %<input type="number" name="humidity" min="0" max="100" step="1" required value="${w?.humidity ?? ''}"></label><label class="field">날씨<select name="condition">${['맑음','흐림','비','눈'].map(x=>`<option ${x===w?.condition?'selected':''}>${x}</option>`).join('')}</select></label><div class="buttons"><button class="btn" type="submit">직접 설정 적용</button><button type="button" class="btn light" id="locate">현재 위치 날씨 사용</button><button type="button" class="btn light" id="cancelWeather">취소</button></div><p class="hint" id="weatherError" role="status" tabindex="-1"></p></form>`);

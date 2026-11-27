@@ -10,7 +10,13 @@ export function createFittingPanel(deps:Dependencies) {
  const status=document.createElement('p');status.id='fittingDownloadStatus';status.className='hint';status.setAttribute('role','status');downloads.after(status);
  const promptStatus=document.createElement('p');promptStatus.id='fittingPromptStatus';promptStatus.className='hint';promptStatus.setAttribute('role','status');prompt.after(promptStatus);
  const regenerate=document.createElement('button');regenerate.type='button';regenerate.className='btn light';regenerate.textContent='선택 기준으로 요청문 다시 만들기';promptStatus.after(regenerate);
- const notice=document.createElement('p');notice.className='hint';notice.textContent='선택한 모델과 옷 사진은 사용자가 직접 ChatGPT에 첨부합니다. 외부 서비스에서 사진이 처리됩니다.';downloads.before(notice);
+ const notice=document.createElement('p');notice.className='hint';notice.textContent='사진과 요청문을 ChatGPT에 직접 보내 피팅 이미지를 만든 뒤, 완성된 사진을 다시 가져올 수 있어요. 사진은 ChatGPT에서 처리됩니다.';downloads.before(notice);
+ const photosStep=document.createElement('h3');photosStep.className='manual-step';photosStep.textContent='1. 모델과 옷 사진 저장하기';downloads.before(photosStep);
+ const promptStep=document.createElement('h3');promptStep.className='manual-step';promptStep.textContent='2. 요청문과 사진을 ChatGPT에 보내기';prompt.closest('label')!.before(promptStep);
+ const promptHelp=document.createElement('p');promptHelp.className='hint';promptHelp.textContent='아래 요청문을 복사한 뒤 ChatGPT를 열어 붙여넣고, 저장한 사진을 모두 첨부해 전송해 주세요.';prompt.closest('label')!.before(promptHelp);
+ const resultLabel=document.querySelector<HTMLInputElement>('#resultFile')!.closest('label')!;
+ const resultStep=document.createElement('h3');resultStep.className='manual-step';resultStep.textContent='3. 완성된 사진 가져오기';resultLabel.before(resultStep);
+ const resultHelp=document.createElement('p');resultHelp.className='hint';resultHelp.textContent='ChatGPT에서 완성된 이미지를 저장한 다음, 아래에서 그 파일을 선택해 주세요.';resultLabel.before(resultHelp);
  const history=document.createElement('div');history.id='fittingHistory';document.querySelector('#fitBaseText')!.after(history);
  const deleteDialog=document.createElement('dialog');deleteDialog.setAttribute('aria-labelledby','deleteFittingTitle');deleteDialog.innerHTML='<div class="dialog-inner"><h2 id="deleteFittingTitle">피팅 결과 삭제</h2><p>선택한 피팅 결과를 삭제합니다. 이 결과가 다음 피팅의 기준이면 기준 연결이 해제됩니다. 자식 피팅과 저장한 코디의 이미지·기록은 유지되며, 저장 코디에 남은 이미지는 별도로 삭제되지 않습니다. 이전 데이터 세대와 내려받은 백업에도 남아 있을 수 있습니다.</p><p id="deleteFittingError" role="status" tabindex="-1"></p><div class="buttons"><button type="button" class="btn light" id="cancelFittingDelete" autofocus>취소</button><button type="button" class="btn" id="confirmFittingDelete">삭제</button></div></div>';document.body.append(deleteDialog);
  let deleteBusy=false,deleteTarget:FittingResult|null=null,deleteSnapshot:FittingState|null=null;
@@ -33,7 +39,7 @@ export function createFittingPanel(deps:Dependencies) {
   if(!state.fitSelections.length){status.textContent='피팅할 옷을 선택하면 기준 사진과 옷 사진을 준비할 수 있어요.';return;}
   try{
    const assets=fittingAssets(state.base||state.model||deps.defaultModel,state.base?'이전 피팅 결과':state.model?'나의 모델':'예시 모델',state.fitSelections,state.items);
-   const intro=document.createElement('p');intro.textContent='사진을 내려받아 ChatGPT에 직접 첨부해 주세요. 다운로드 완료 여부를 확인해 주세요.';downloads.append(intro);
+   const intro=document.createElement('p');intro.className='hint';intro.textContent='아래 사진을 각각 눌러 저장해 주세요.';downloads.append(intro);
    for(const asset of assets){const button=document.createElement('button');button.type='button';button.className='text-btn';button.textContent=`↓ ${asset.label} (${asset.filename})`;button.onclick=async()=>{try{await requestDownload(asset,{download:browserDownload});status.textContent=`${asset.label}의 다운로드를 요청했어요.`;}catch{status.textContent=`${asset.label}을 읽거나 다운로드 요청을 하지 못했어요. 다시 시도해 주세요.`;}};downloads.append(button);}
   }catch(error){status.textContent=error instanceof Error?error.message:'사진을 준비하지 못했어요.';}
  }};

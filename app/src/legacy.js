@@ -42,6 +42,22 @@ function render(){renderChips('occasion',['일상','출근','약속','격식 있
 $('#date').textContent=new Intl.DateTimeFormat('en-US',{month:'long',day:'numeric',year:'numeric'}).format(new Date()).toUpperCase();
 initDB().then(async()=>{render();const {installWardrobeWeather}=await import('../dist/ui/wardrobe-weather.js');const {createWeatherController}=await import('../dist/ui/weather-controller.js');const {installRecommendation}=await import('../dist/ui/recommendation-exchange.js');const {installSelection}=await import('../dist/ui/selection.js');const {createFittingPanel}=await import('../dist/ui/fitting-panel.js');const {installFittingImport}=await import('../dist/ui/fitting-import.js');const {installSavedLooks}=await import('../dist/ui/saved-looks.js');const {fittingMatchesSelection}=await import('../dist/application/looks/save-look.js');const {installBackupRestore}=await import('../dist/ui/backup-restore.js');const {installSettings}=await import('../dist/ui/settings-page.js');const {installPhase41to43}=await import('../dist/ui/phase41-43.js');({recommendationReasons}=await import('../dist/application/recommendation/reasons.js'));weatherController=createWeatherController({write:(patch,message)=>update(patch,message),close:()=>modal.close(),changed:()=>{if(S.selection)$('#briefResult').textContent='날씨가 변경되었어요. 다시 추천받아 주세요.'}});installWardrobeWeather({read:()=>S,write:(patch,message)=>update(patch,message),nextId:uid,open:openModal,fileData,locate:()=>weatherController.locate(),cancelWeather:()=>weatherController.cancel(),manualWeather:w=>weatherController.manual(w)});installRecommendation({read:()=>({...S,note:$('#note').value}),write:(patch,message,guard)=>update(patch,message,guard),nextId:uid,notify:toast,onApplied:()=>{$('#lookTitle').textContent='ChatGPT 추천 코디';$('#lookSubtitle').textContent=`${S.applied.occasion} · ${S.applied.mood} · 사용자 확인`;$('#briefResult').textContent='확인한 추천을 적용했어요.'}});installSelection({read:()=>S,write:(patch,message,guard)=>update(patch,message,guard),notify:toast});fittingMatches=fittingMatchesSelection;fittingPanel=createFittingPanel({read:()=>S,change:selection=>{S.fitSelections=selection;if(S.result)S.result={...S.result,stale:true}},render:()=>{renderFitting();renderModel()},defaultModel,nextId:uid,write:(patch,message,guard)=>update(patch,message,guard)});installFittingImport({read:()=>S,write:(patch,message,guard)=>update(patch,message,guard),nextId:uid,sample:defaultModel,fileData});installSavedLooks({read:()=>({...S,note:$('#note').value}),write:(patch,message,guard)=>update(patch,message,guard),nextId:uid,sample:defaultModel,open:openModal,fileData,close:()=>modal.close(),notify:toast});installBackupRestore({store,read:()=>S,token:()=>storeToken,isReadOnly:()=>storageReadOnly,isDeleting:()=>deletionInterrupted,flush:()=>updateQueue,notify:toast,restored:()=>location.reload(),check:checkStoredImage});installSettings({store,factory:indexedDB,read:()=>S,token:()=>storeToken,flush:()=>updateQueue,started:token=>{storeToken=token;storageReadOnly=true;deletionInterrupted=true;for(const key of Object.keys(S))delete S[key];Object.assign(S,structuredClone(initialState));$('#note').value='';render()},completed:()=>location.reload()});enhancements=installPhase41to43({read:()=>S,write:(patch,message,guard)=>update(patch,message,guard),render,renderCloset,renderSaved,sample:defaultModel,nextId:uid,fileData,notify:toast,open:openModal});render();if(storageReadOnly){const notice=document.createElement('p');notice.className='panel-note';notice.setAttribute('role','status');notice.textContent=deletionInterrupted?'전체 삭제가 중단되어 저장할 수 없습니다. 설정에서 남은 삭제를 완료해 주세요.':'기존 데이터는 읽기 전용입니다. 새로고침 후 이관을 다시 선택할 수 있어요.';document.querySelector('main').prepend(notice);toast(notice.textContent)}renderFitting();renderModel();setInterval(()=>{renderWeather();if(S.selection&&S.applied?.date&&S.applied.date!==new Date().toDateString())$('#briefResult').textContent='날짜가 변경되었어요. 이전 조합은 유지됩니다.';$('#date').textContent=new Intl.DateTimeFormat('en-US',{month:'long',day:'numeric',year:'numeric'}).format(new Date()).toUpperCase()},60000)}).catch(error=>{try{render()}catch{}const notice=document.createElement('section');notice.id='storageFailure';notice.className='panel-note';notice.setAttribute('role','alert');const message=document.createElement('p');message.textContent='브라우저 저장소 또는 화면을 준비하지 못했어요. 브라우저 설정과 저장 공간을 확인한 뒤 다시 불러와 주세요. 기존 데이터는 삭제하지 않았습니다.';const retry=document.createElement('button');retry.type='button';retry.className='btn light';retry.id='retryStorage';retry.textContent='다시 불러오기';retry.onclick=()=>location.reload();notice.append(message,retry);document.querySelector('main').prepend(notice);toast(error?.name==='SecurityError'?'브라우저 저장소 접근이 차단되었어요.':error?.message||'저장소를 준비하지 못했어요.')});
 /* 옷장 사진을 누르면 별도 제출 없이 Personal Fitting에 바로 반영합니다. */
+/* 피팅 무대는 현재 결과 이미지가 아니라 기준 모델 원본의 비율을 유지합니다. */
+let stageRatioSource='';
+function syncModelStageRatio(){
+ const stage=document.querySelector('.stage-img');
+ const source=S.model||defaultModel;
+ if(!stage||!source||source===stageRatioSource)return;
+ stageRatioSource=source;
+ const probe=new Image();
+ probe.onload=()=>{
+  if(source!==(S.model||defaultModel)||!probe.naturalWidth||!probe.naturalHeight)return;
+  stage.style.setProperty('--model-aspect-ratio',`${probe.naturalWidth} / ${probe.naturalHeight}`);
+ };
+ probe.src=source;
+}
+const renderModelWithStageRatio=renderModel;
+renderModel=()=>{syncModelStageRatio();renderModelWithStageRatio()};
 {
  const FIT_CATEGORIES=['아우터','상의','하의','신발','모자','가방'];
  const FIT_ICONS={
@@ -60,7 +76,7 @@ initDB().then(async()=>{render();const {installWardrobeWeather}=await import('..
  function activateFitting(){const today=$('[data-page="today"]');if($('#todayPage')?.hidden)today?.click();const tab=$('#fitTab');if(tab?.getAttribute('aria-selected')!=='true')tab?.click();$('#fitPanel')?.scrollIntoView({behavior:'smooth',block:'nearest'})}
  function renderFitControls(){
   const list=$('#fitList');if(!list)return;
-  const panel=$('#fitPanel');const oldHint=Array.from(panel?.querySelectorAll('.hint')||[]).find(x=>x.textContent?.trim()==='상의와 하의를 각각 선택할 수 있어요.');if(oldHint)oldHint.textContent='옷장 사진을 누르면 모델이 직접 입은 AI 피팅 결과를 만들어요.';const manualSummary=panel?.querySelector('summary');if(manualSummary)manualSummary.textContent='수동으로 결과 가져오기 (선택)';const manualHint=Array.from(panel?.querySelectorAll('details > .hint')||[])[0];if(manualHint)manualHint.textContent='API 키를 연결하지 않은 경우에만 ChatGPT에서 만든 결과를 직접 가져올 수 있어요.';
+  const panel=$('#fitPanel');const oldHint=Array.from(panel?.querySelectorAll('.hint')||[]).find(x=>x.textContent?.trim()==='상의와 하의를 각각 선택할 수 있어요.');if(oldHint)oldHint.textContent='옷장 사진을 누르면 모델이 직접 입은 AI 피팅 결과를 만들어요.';const manualSummary=panel?.querySelector('summary');if(manualSummary)manualSummary.textContent='ChatGPT에서 직접 피팅 만들기';const manualHint=Array.from(panel?.querySelectorAll('details > .hint')||[])[0];if(manualHint)manualHint.textContent='아래 순서에 따라 ChatGPT에서 이미지를 만든 후 이 화면으로 가져올 수 있어요.';
   let categories=$('#fitCategories');if(!categories){categories=document.createElement('div');categories.id='fitCategories';categories.className='fit-categories';categories.setAttribute('role','toolbar');categories.setAttribute('aria-label','피팅 옷 분류');list.before(categories);categories.onclick=event=>{const button=event.target instanceof Element?event.target.closest('[data-fit-category]'):null;if(!button)return;fitCategory=button.dataset.fitCategory||fitCategory;renderFitControls();list.scrollLeft=0;button.focus();};}
   const available=new Set(S.items.map(x=>x.type));if(!available.has(fitCategory))fitCategory=FIT_CATEGORIES.find(type=>available.has(type))||'아우터';
   categories.innerHTML=FIT_CATEGORIES.map(type=>`<button class="fit-category" type="button" data-fit-category="${type}" aria-pressed="${fitCategory===type}"><span class="fit-category-icon" aria-hidden="true">${FIT_ICONS[type]}</span><span>${type}</span><small>${S.items.filter(x=>x.type===type).length}</small></button>`).join('');
@@ -71,6 +87,7 @@ initDB().then(async()=>{render();const {installWardrobeWeather}=await import('..
   fitRenderGuard=true;list.innerHTML=items.map(x=>`<button type="button" data-fit="${x.id}" aria-pressed="${S.fitSelections.includes(x.id)}"><img loading="lazy" src="${x.photos[0]}" alt="">${escapeHtml(x.name)}<br><small>${escapeHtml(x.type)}</small></button>`).join('');list.dataset.instantSignature=signature;list.setAttribute('aria-label',`${fitCategory} 목록`);fitRenderGuard=false;
  }
  let fitRequestController=null,fitRequestToken=0,modelDataPromise=null;const fitImageCache=new Map();
+ $('#resetBase')?.addEventListener('click',()=>{fitRequestToken++;fitRequestController?.abort();});
  function fittingSignature(){return `${S.model||defaultModel}|${(S.fitSelections||[]).join('|')}`}
  function setFitStatus(message){const status=$('#fitStatus');if(status)status.textContent=message}
  async function asDataUrl(source){if(typeof source==='string'&&source.startsWith('data:'))return source;const response=await fetch(source);if(!response.ok)throw Error('기준 모델 사진을 읽지 못했어요.');const blob=await response.blob();return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(Error('기준 모델 사진을 읽지 못했어요.'));reader.onload=()=>resolve(reader.result);reader.readAsDataURL(blob)})}
@@ -82,9 +99,9 @@ initDB().then(async()=>{render();const {installWardrobeWeather}=await import('..
   fitRequestController=new AbortController();const controller=fitRequestController;$('#imageLabel').textContent='AI 피팅 생성 중';$('#stageStatus').textContent='선택한 옷을 모델이 직접 입는 모습으로 만드는 중…';setFitStatus('선택한 조합으로 AI 피팅 이미지를 생성하고 있어요.');
   try{
    const modelKey=S.model||defaultModel;if(!modelDataPromise||modelDataPromise.key!==modelKey)modelDataPromise={key:modelKey,value:asDataUrl(modelKey)};const model=await modelDataPromise.value;
-   const response=await fetch('/api/fitting',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model,items:chosen.map(item=>({id:item.id,name:item.name,type:item.type,photo:item.photos[0]}))}),signal:controller.signal});
+   const settingsResponse=await fetch('/api/settings/openai',{cache:'no-store',signal:controller.signal});const settings=await settingsResponse.json();if(!settingsResponse.ok)throw Error(settings.error||'설정 상태를 확인하지 못했어요.');const response=await fetch('/api/fitting',{method:'POST',headers:{'content-type':'application/json','x-mydesigner-token':settings.token},body:JSON.stringify({model,items:chosen.map(item=>({id:item.id,name:item.name,type:item.type,photo:item.photos[0]}))}),signal:controller.signal});
    const body=await response.json().catch(()=>({}));if(!response.ok)throw Error(body.error||'AI 피팅 이미지를 만들지 못했어요.');if(token!==fitRequestToken||signature!==fittingSignature())return;if(typeof body.image!=='string')throw Error('AI 피팅 결과가 비어 있어요.');fitImageCache.set(signature,body.image);await applyAIResult(body.image,chosen,signature);
-  }catch(error){if(error.name==='AbortError')return;renderModel();if(!S.showOriginal){const model=$('#modelImg');model.src=S.model||defaultModel;model.alt='AI 피팅 결과 대기 중'}setFitStatus(error.message||'AI 피팅 생성에 실패했어요.');$('#imageLabel').textContent='AI 피팅 연결 필요';$('#stageStatus').textContent='서버에 OPENAI_API_KEY를 설정하면 실제 착용 결과가 표시돼요.';toast(error.message||'AI 피팅 생성에 실패했어요.')}
+  }catch(error){if(error.name==='AbortError')return;renderModel();if(!S.showOriginal){const model=$('#modelImg');model.src=S.model||defaultModel;model.alt='AI 피팅 결과 대기 중'}setFitStatus(error.message||'AI 피팅 생성에 실패했어요.');$('#imageLabel').textContent='AI 피팅을 완료하지 못했어요';$('#stageStatus').textContent='설정과 연결 상태를 확인해 주세요.';toast(error.message||'AI 피팅 생성에 실패했어요.')}
  }
  function renderQuickPreview(){if(fitPreview)fitPreview.replaceChildren();const chosen=selectedItems();const resultIds=S.result?.itemIds||[];const resultMatches=!!S.result&&!S.result.stale&&resultIds.length===chosen.length&&resultIds.every(id=>S.fitSelections.includes(id));if(resultMatches){setFitStatus('AI 피팅 결과를 저장했어요. 조합을 바꾸면 새 결과를 만들어요.');return}if(chosen.length){setFitStatus('옷을 선택하면 AI가 모델이 직접 입은 결과를 만들어요.');if(!S.showOriginal){const model=$('#modelImg'),nextSrc=S.model||defaultModel;if(model.getAttribute('src')!==nextSrc)model.src=nextSrc;model.alt='AI 피팅 결과 대기 중'}}}
  async function applyAIResult(image,chosen,signature){if(signature!==fittingSignature())return;const snapshots=chosen.map(item=>({id:item.id,name:item.name,type:item.type,photos:[...item.photos]}));const result={id:uid(),image,itemIds:chosen.map(item=>item.id),itemSnapshots:snapshots,changedItems:snapshots.map(item=>({...item,photos:[...item.photos]})),modelImage:S.model||defaultModel,modelId:S.modelId??(S.model?'legacy-model':'sample-model'),time:Date.now(),origin:'openai_image_edit'};const saved=await update({result,showOriginal:false},'모델이 선택한 옷을 직접 입은 결과를 만들었어요.');if(saved){$('#imageLabel').textContent='AI 피팅 결과';$('#stageStatus').textContent='선택한 옷을 모델이 직접 입은 결과';setFitStatus('AI 피팅 결과를 저장했어요. 조합을 바꾸면 새 결과를 만들어요.');}}
@@ -97,3 +114,21 @@ initDB().then(async()=>{render();const {installWardrobeWeather}=await import('..
  // 모델 이미지는 직접 선택·렌더링 경로에서 갱신하므로 속성 감시로 반복 렌더링하지 않습니다.
  queueCardDecoration();renderFitControls();renderQuickPreview();
 }
+
+/* 일정과 분위기 선택지를 확장합니다. */
+const renderOriginalChips = renderChips;
+renderChips = (id, values, selected) => renderOriginalChips(id, [...values, ...(id === 'occasion' ? ['데이트','여행','모임','면접','하객','나들이','운동'] : id === 'mood' ? ['캐주얼','스트릿','포멀','빈티지','스포티','댄디','모던'] : [])], selected);
+
+/* 저장된 코디의 당시 이미지를 카드에서도 보여 줍니다. */
+const renderSavedWithoutImages = renderSaved;
+renderSaved = () => {
+  renderSavedWithoutImages();
+  for (const card of $('#savedGrid').querySelectorAll('.saved-card')) {
+    const id = card.querySelector('[data-view]')?.dataset.view;
+    const look = S.looks.find(entry => entry.id === id);
+    if (!look?.image) continue;
+    const image = document.createElement('img');
+    image.src = look.image; image.alt = `${look.name} 저장 당시 피팅 사진`;
+    image.loading = 'lazy'; card.prepend(image);
+  }
+};

@@ -2,10 +2,15 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import { fittingPrompt } from '../../dist/adapters/ai/fitting-prompt.js';
 import { captureFittingContext, createFittingImport } from '../../dist/application/fitting/import.js';
 import { createLookManager } from '../../dist/application/looks/save-look.js';
+import { originalFittingBase } from '../../dist/application/fitting/history.js';
 const image='data:image/png;base64,AAAA';
 const items=[{id:'pants',name:'바지',type:'하의',photos:[image]},{id:'shirt',name:'셔츠',type:'상의',photos:[image]}];
 const initial=()=>({items,model:null,modelId:'sample-model',base:null,baseResultId:null,result:null,fittingHistory:[],fitSelections:['pants'],selection:[{type:'하의',item:items[0]}],applied:{weather:{temp:12,condition:'맑음'},occasion:'일상',mood:'미니멀',note:'메모'},looks:[],showOriginal:false});
 function setup(){let state=initial();const store={read:()=>state,write:async(patch,guard)=>{guard?.();state={...state,...patch};return true}};return {store,read:()=>state,set:patch=>state={...state,...patch}};}
+test('원래 모델로 초기화하면 기준 사진을 표시하고 기존 피팅과 선택을 보존한다',()=>{
+ const result={id:'f',image:'fitting',itemIds:['pants']};const state={...initial(),base:'fitting',baseResultId:'f',result,showOriginal:false};
+ const next={...state,...originalFittingBase()};assert.equal(next.base,null);assert.equal(next.baseResultId,null);assert.equal(next.showOriginal,true);assert.equal(next.result,result);assert.deepEqual(next.fitSelections,['pants']);
+});
 test('요청문은 선택한 옷, 기준과 보존할 요소를 담는다',()=>{const text=fittingPrompt('이전 피팅 결과',[items[0]]);for(const word of ['이전 피팅','바지','하의','얼굴','배경','디테일'])assert.ok(text.includes(word));});
 test('결과는 명시적으로 사용할 때만 저장하며 연속 피팅의 부모와 누적 옷을 기록한다',async()=>{
  const s=setup();let n=0;const manager=createFittingImport(s.store,{next:()=>`f${++n}`},{now:()=>100},'sample');

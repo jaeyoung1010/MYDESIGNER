@@ -1,11 +1,16 @@
 import { createNavigation, type NavigationView, type Page, type Tab } from './navigation.js';
+import { installEditorialHome } from './editorial-home.js';
+import { installFittingZoom } from './fitting-zoom.js';
+
+installEditorialHome();
+if (typeof document.querySelector === 'function') installFittingZoom();
 
 const element = <T extends HTMLElement>(id: string): T => {
   const found = document.getElementById(id);
   if (!found) throw new Error(`Missing element: ${id}`);
   return found as T;
 };
-const pageNames: Page[] = ['today', 'closet', 'saved', 'settings'];
+const pageNames: Page[] = ['home', 'today', 'closet', 'saved', 'settings'];
 const styleTab = element<HTMLButtonElement>('styleTab');
 const fitTab = element<HTMLButtonElement>('fitTab');
 const stylePanel = element('stylePanel');
@@ -18,6 +23,8 @@ const view: NavigationView = {
       button.classList.toggle('active', selected);
       if (selected) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
     });
+    const brand = document.querySelector?.<HTMLAnchorElement>('.brand');
+    if (brand) { if (page === 'home') brand.setAttribute('aria-current', 'page'); else brand.removeAttribute('aria-current'); }
   },
   showTab(tab: Tab) {
     const fitting = tab === 'fitting';
@@ -36,7 +43,10 @@ document.addEventListener('click', event => {
   const target = event.target;
   if (!(target instanceof Element)) return;
   const button = target.closest<HTMLElement>('[data-page]');
-  if (button?.dataset.page && navigation.go(button.dataset.page)) event.preventDefault();
+  if (button?.dataset.page && navigation.go(button.dataset.page)) {
+    event.preventDefault();
+    if (window.history && window.location?.hash !== `#${button.dataset.page}`) window.history.pushState(null, '', `#${button.dataset.page}`);
+  }
 });
 styleTab.addEventListener('click', () => navigation.selectTab('style'));
 fitTab.addEventListener('click', () => navigation.selectTab('fitting'));
@@ -51,5 +61,11 @@ for (const [button, other, tab] of [[styleTab, fitTab, 'fitting'], [fitTab, styl
     }
   });
 }
-view.showPage('today');
+function showLocation(): void {
+  const hash = window.location?.hash.slice(1);
+  const page = hash === 'daily-studio' ? 'today' : pageNames.find(name => name === hash) ?? 'home';
+  view.showPage(page);
+}
+window.addEventListener?.('popstate', showLocation);
+showLocation();
 navigation.selectTab('style');

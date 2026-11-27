@@ -13,7 +13,7 @@ class ElementStub {
   key(key) { this.listeners.keydown?.({ key, preventDefault() {} }); }
 }
 test('실제 화면 어댑터가 메뉴와 탭을 동기화한다', async () => {
-  const ids = ['todayPage','closetPage','savedPage','settingsPage','styleTab','fitTab','stylePanel','fitPanel','openFitting'];
+  const ids = ['homePage','todayPage','closetPage','savedPage','settingsPage','styleTab','fitTab','stylePanel','fitPanel','openFitting'];
   const elements = Object.fromEntries(ids.map(id => [id, new ElementStub(id)]));
   const buttons = ['today','closet','saved','settings'].map(page => new ElementStub(page, page));
   const events = {};
@@ -22,6 +22,11 @@ test('실제 화면 어댑터가 메뉴와 탭을 동기화한다', async () => 
   globalThis.window = { scrollTo() {} };
   try {
     await import('../../dist/ui/entry.js');
+    assert.equal(elements.homePage.hidden, false);
+    assert.equal(elements.todayPage.hidden, true);
+    events.click({target: buttons[0], preventDefault() {}});
+    assert.equal(elements.homePage.hidden, true);
+    assert.equal(elements.todayPage.hidden, false);
     assert.equal(buttons[0].attrs['aria-current'], 'page');
     events.click({target: buttons[1], preventDefault() {}});
     assert.equal(elements.todayPage.hidden, true);

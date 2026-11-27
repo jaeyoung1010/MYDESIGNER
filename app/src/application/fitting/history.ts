@@ -6,4 +6,4 @@ export function selectFittingBase(state:FittingState,result:FittingResult,ids:{n
  const history=(state.fittingHistory??[]).map(entry=>entry===result?updated:entry);
  return {base:updated.image,baseResultId:id,fittingHistory:history,...(state.result===result?{result:updated}:{})};
 }
-export function originalFittingBase(){return {base:null,baseResultId:null};}
+export function originalFittingBase(){return {base:null,baseResultId:null,showOriginal:true};}
