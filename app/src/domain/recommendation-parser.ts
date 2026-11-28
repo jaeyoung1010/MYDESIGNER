@@ -15,13 +15,16 @@ export function parseRecommendation(raw:string, request:Request, owned:readonly 
  const used=new Set<string>(),ids=new Set<string>();const items=r.items.map(value=>{
   if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('추천 항목 형식이 올바르지 않습니다.');
   const item=value as Record<string,unknown>;
-  if(!category(item.category)||!text(item.itemId)||!text(item.reason))throw new Error('추천 항목의 분류, ID와 이유를 확인해 주세요.');
-  if(used.has(item.category)||ids.has(item.itemId))throw new Error('같은 분류나 옷이 중복되었습니다.');
+  if(!text(item.category)||!text(item.itemId)||!text(item.reason))throw new Error('추천 항목의 분류, ID와 이유를 확인해 주세요.');
   const original=request.items.find(x=>x.id===item.itemId),current=owned.find(x=>x.id===item.itemId);
   if(!original||!current)throw new Error('요청에 없거나 삭제된 옷 ID입니다.');
-  if(original.category!==item.category||current.type!==item.category)throw new Error('옷의 분류가 일치하지 않습니다.');
-  if(request.excludedItemIds.includes(item.itemId)||request.excludedCategories.includes(item.category))throw new Error('제외한 옷 또는 분류가 포함되어 있습니다.');
-  used.add(item.category);ids.add(item.itemId);return {category:item.category,itemId:item.itemId,reason:item.reason};
+  // AI가 itemId를 올바르게 골랐더라도 분류 라벨을 잘못 붙일 수 있습니다.
+  // 분류의 단일 출처는 요청 시점의 옷장 스냅샷으로 삼아, 잘못된 라벨이 피팅을 막지 않게 합니다.
+  const canonicalCategory=original.category;
+  if(current.type!==canonicalCategory)throw new Error('추천을 받는 동안 옷의 분류가 변경되었어요. 다시 시도해 주세요.');
+  if(used.has(canonicalCategory)||ids.has(item.itemId))throw new Error('같은 분류나 옷이 중복되었습니다.');
+  if(request.excludedItemIds.includes(item.itemId)||request.excludedCategories.includes(canonicalCategory))throw new Error('제외한 옷 또는 분류가 포함되어 있습니다.');
+  used.add(canonicalCategory);ids.add(item.itemId);return {category:canonicalCategory,itemId:item.itemId,reason:item.reason};
  });
  const missing=r.missingCategories as string[];
  if(new Set(missing).size!==missing.length||missing.some(x=>used.has(x)))throw new Error('부족 분류가 중복되거나 추천 항목과 겹칩니다.');

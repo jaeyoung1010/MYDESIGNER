@@ -12,6 +12,7 @@ const MAX_BODY_BYTES = 60 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_IMAGES = 7;
 const DEFAULT_MODEL = process.env.OPENAI_IMAGE_MODEL || 'gpt-image-2.5-sunburst';
+const RECOMMEND_MODEL = process.env.OPENAI_RECOMMEND_MODEL || 'gpt-4o-mini';
 const ALLOWED_TYPES = new Set(['아우터', '상의', '하의', '신발', '모자', '가방']);
 const MIME_EXTENSIONS = { 'text/html': '.html', 'text/css': '.css', 'application/javascript': '.js', 'text/javascript': '.js', 'application/json': '.json', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/svg+xml': '.svg', 'font/woff2': '.woff2' };
 const execFileAsync = promisify(execFile);
@@ -89,6 +90,23 @@ async function readJson(request) {
 
 function extensionFor(mime) { return MIME_EXTENSIONS[mime] || '.bin'; }
 
+export async function generateRecommendation(prompt, fetchImpl = fetch, apiKey = process.env.OPENAI_API_KEY) {
+  if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 100000) throw Object.assign(new Error('추천 요청을 확인해 주세요.'), { statusCode: 400 });
+  const stringArray = { type: 'array', items: { type: 'string' } };
+  const schema = { type: 'object', additionalProperties: false, required: ['schemaVersion', 'requestId', 'understood', 'uncertain', 'items', 'missingCategories', 'weatherReason'], properties: {
+    schemaVersion: { type: 'integer' }, requestId: { type: 'string' }, understood: stringArray, uncertain: stringArray,
+    items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['category', 'itemId', 'reason'], properties: { category: { type: 'string' }, itemId: { type: 'string' }, reason: { type: 'string' } } } },
+    missingCategories: stringArray, weatherReason: { type: 'string' },
+  } };
+  const response = await fetchImpl('https://api.openai.com/v1/responses', { method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: RECOMMEND_MODEL, store: false, input: prompt, text: { format: { type: 'json_schema', name: 'wardrobe_recommendation', strict: true, schema } } }) });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error(result?.error?.message || `OpenAI 추천 요청이 실패했어요 (${response.status}).`), { statusCode: response.status >= 500 ? 502 : 400 });
+  if (result.status !== 'completed') throw Object.assign(new Error('추천이 완료되지 않았어요. 다시 시도해 주세요.'), { statusCode: 502 });
+  const text = result.output?.flatMap(item => item.content || []).find(item => item.type === 'output_text')?.text;
+  if (typeof text !== 'string' || !text) throw Object.assign(new Error('추천 응답을 읽지 못했어요.'), { statusCode: 502 });
+  return text;
+}
+
 export async function generateFittingImage(payload, fetchImpl = fetch, apiKey = process.env.OPENAI_API_KEY) {
   const form = new FormData();
   form.append('model', DEFAULT_MODEL);
@@ -129,7 +147,8 @@ async function serveStatic(request, response) {
     const content = await readFile(candidate);
     const ext = path.extname(candidate).toLowerCase();
     const type = Object.entries(MIME_EXTENSIONS).find(([, value]) => value === ext)?.[0] || 'application/octet-stream';
-    response.writeHead(200, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-cache' });
+    const contentType = /^(text\/|application\/(javascript|json))/.test(type) ? `${type}; charset=utf-8` : type;
+    response.writeHead(200, { 'content-type': contentType, 'cache-control': 'no-cache' });
     response.end(content);
   } catch { json(response, 404, { error: '파일을 찾지 못했어요.' }); }
 }
@@ -154,6 +173,12 @@ export function createServer({ fetchImpl = fetch, keyStore = createKeyStore() } 
         return json(response, 400, { error: '요청을 확인해 주세요.' });
       }
       if (url.pathname === '/api/fitting' && request.method === 'GET') return json(response, 200, { configured: await keyStore.exists() || Boolean(process.env.OPENAI_API_KEY), model: DEFAULT_MODEL });
+      if (url.pathname === '/api/recommendation' && request.method === 'POST') {
+        const apiKey = await keyStore.get() || process.env.OPENAI_API_KEY;
+        if (!apiKey) return json(response, 503, { error: '설정 화면에서 OpenAI API 키를 연결해 주세요.' });
+        const body = await readJson(request);
+        return json(response, 200, { recommendation: await generateRecommendation(body.prompt, fetchImpl, apiKey) });
+      }
       if (url.pathname === '/api/fitting' && request.method === 'POST') {
         const apiKey = await keyStore.get() || process.env.OPENAI_API_KEY;
         if (!apiKey) return json(response, 503, { error: '설정 화면에서 OpenAI API 키를 연결해 주세요.' });

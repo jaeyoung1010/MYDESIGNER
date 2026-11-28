@@ -6,7 +6,27 @@ import { fittingAssets, requestDownload, browserDownload } from '../adapters/ai/
 import { fittingPrompt } from '../adapters/ai/fitting-prompt.js';
 interface Dependencies {read():FittingState;change(selection:string[]):void;render():void;defaultModel:string;nextId():string;write(patch:object,message:string,guard?:()=>void):Promise<boolean>}
 export function createFittingPanel(deps:Dependencies) {
- const list=document.querySelector<HTMLElement>('#fitList')!,downloads=document.querySelector<HTMLElement>('#downloads')!,prompt=document.querySelector<HTMLTextAreaElement>('#prompt')!;
+ const panel=document.querySelector<HTMLElement>('#fitPanel')!,list=document.querySelector<HTMLElement>('#fitList')!,downloads=document.querySelector<HTMLElement>('#downloads')!,prompt=document.querySelector<HTMLTextAreaElement>('#prompt')!;
+ const details=panel.querySelector<HTMLDetailsElement>('details');
+ if(details&&!details.dataset.simplified){
+  details.dataset.simplified='true';
+  details.open=false;
+  const guide=document.createElement('ol');
+  guide.className='fitting-guide';
+  guide.setAttribute('aria-label','피팅 사용 방법');
+  for(const [number,title,description] of [
+   ['01','옷 선택','위의 카테고리에서 입혀볼 옷 사진을 눌러 선택하세요.'],
+   ['02','모델에 적용','선택한 조합이 왼쪽 Personal Fitting 모델에 바로 반영됩니다.'],
+   ['03','결과 저장','완성된 사진을 기준으로 삼거나 원래 모델로 되돌릴 수 있어요.']
+  ] as const){
+   const step=document.createElement('li');step.className='fitting-guide-step';
+   step.innerHTML=`<span class="fitting-guide-number" aria-hidden="true">${number}</span><span><strong>${title}</strong><small>${description}</small></span>`;
+   guide.append(step);
+  }
+  details.before(guide);
+  const summary=details.querySelector('summary');
+  if(summary)summary.textContent='사진으로 직접 만들기 · ChatGPT (선택)';
+ }
  const status=document.createElement('p');status.id='fittingDownloadStatus';status.className='hint';status.setAttribute('role','status');downloads.after(status);
  const promptStatus=document.createElement('p');promptStatus.id='fittingPromptStatus';promptStatus.className='hint';promptStatus.setAttribute('role','status');prompt.after(promptStatus);
  const regenerate=document.createElement('button');regenerate.type='button';regenerate.className='btn light';regenerate.textContent='선택 기준으로 요청문 다시 만들기';promptStatus.after(regenerate);
@@ -15,8 +35,8 @@ export function createFittingPanel(deps:Dependencies) {
  const promptStep=document.createElement('h3');promptStep.className='manual-step';promptStep.textContent='2. 요청문과 사진을 ChatGPT에 보내기';prompt.closest('label')!.before(promptStep);
  const promptHelp=document.createElement('p');promptHelp.className='hint';promptHelp.textContent='아래 요청문을 복사한 뒤 ChatGPT를 열어 붙여넣고, 저장한 사진을 모두 첨부해 전송해 주세요.';prompt.closest('label')!.before(promptHelp);
  const resultLabel=document.querySelector<HTMLInputElement>('#resultFile')!.closest('label')!;
- const resultStep=document.createElement('h3');resultStep.className='manual-step';resultStep.textContent='3. 완성된 사진 가져오기';resultLabel.before(resultStep);
- const resultHelp=document.createElement('p');resultHelp.className='hint';resultHelp.textContent='ChatGPT에서 완성된 이미지를 저장한 다음, 아래에서 그 파일을 선택해 주세요.';resultLabel.before(resultHelp);
+ const resultStep=document.createElement('h3');resultStep.className='manual-step';resultStep.textContent='결과 파일 선택';resultLabel.before(resultStep);
+ const resultHelp=document.createElement('p');resultHelp.className='hint';resultHelp.textContent='완성된 피팅 이미지를 저장했다면 아래에서 파일을 선택해 모델에 적용하세요.';resultLabel.before(resultHelp);
  const history=document.createElement('div');history.id='fittingHistory';document.querySelector('#fitBaseText')!.after(history);
  const deleteDialog=document.createElement('dialog');deleteDialog.setAttribute('aria-labelledby','deleteFittingTitle');deleteDialog.innerHTML='<div class="dialog-inner"><h2 id="deleteFittingTitle">피팅 결과 삭제</h2><p>선택한 피팅 결과를 삭제합니다. 이 결과가 다음 피팅의 기준이면 기준 연결이 해제됩니다. 자식 피팅과 저장한 코디의 이미지·기록은 유지되며, 저장 코디에 남은 이미지는 별도로 삭제되지 않습니다. 이전 데이터 세대와 내려받은 백업에도 남아 있을 수 있습니다.</p><p id="deleteFittingError" role="status" tabindex="-1"></p><div class="buttons"><button type="button" class="btn light" id="cancelFittingDelete" autofocus>취소</button><button type="button" class="btn" id="confirmFittingDelete">삭제</button></div></div>';document.body.append(deleteDialog);
  let deleteBusy=false,deleteTarget:FittingResult|null=null,deleteSnapshot:FittingState|null=null;

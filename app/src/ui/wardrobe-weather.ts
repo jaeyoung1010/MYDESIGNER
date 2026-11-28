@@ -3,6 +3,7 @@ import { createManualWeather, type ManualWeather } from '../application/weather/
 import { updatePhotoOrder, type PhotoAction } from '../application/wardrobe/photo-list.js';
 import { CATEGORIES, ValidationError } from '../domain/types.js';
 import { validateSourceUrl } from '../domain/validation.js';
+import { styleTagsFor } from '../application/wardrobe/style-tags.js';
 
 type State = ReturnType<WardrobeStore['read']> & { weather: ManualWeather | null };
 interface Dependencies {
@@ -34,7 +35,8 @@ export function installWardrobeWeather(deps: Dependencies): void {
  function detail(id: string) {
    const item = deps.read().items.find(x => x.id === id); if (!item) return;
    let safeUrl: string | undefined; try { safeUrl = validateSourceUrl(item.url); } catch { safeUrl = undefined; }
-   deps.open(item.name, `<div class="photo-list" id="detailPhotos">${item.photos.map((src,i)=>`<button type="button" class="photo" data-photo="${i}" aria-label="${i+1}번째 사진 크게 보기"><img src="${esc(src)}" alt="${esc(item.name)} 사진 ${i+1}">${i===0?'<small>대표 사진</small>':''}</button>`).join('')}</div><img id="detailImage" src="${esc(item.photos[0])}" alt="${esc(item.name)} 사진 1" style="max-width:100%;max-height:350px"><p class="hint">${esc(item.type)} · 사진 ${item.photos.length}장</p>${safeUrl?`<p><a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">구매 페이지 보기 ↗</a></p>`:''}<div class="buttons"><button class="btn" id="editItem">수정</button><button class="btn light" id="deleteItem">삭제</button></div>`);
+   const tags=styleTagsFor(item);
+   deps.open(item.name, `<div class="photo-list" id="detailPhotos">${item.photos.map((src,i)=>`<button type="button" class="photo" data-photo="${i}" aria-label="${i+1}번째 사진 크게 보기"><img src="${esc(src)}" alt="${esc(item.name)} 사진 ${i+1}">${i===0?'<small>대표 사진</small>':''}</button>`).join('')}</div><img id="detailImage" src="${esc(item.photos[0])}" alt="${esc(item.name)} 사진 1" style="max-width:100%;max-height:350px"><p class="hint">${esc(item.type)} · 사진 ${item.photos.length}장</p><section class="style-profile" aria-labelledby="styleProfileTitle"><h3 id="styleProfileTitle">스타일 분류</h3><p class="style-tags" aria-label="자동 분류된 스타일">${tags.map(tag=>`<span class="style-tag">${esc(tag)}</span>`).join('')}</p><p class="hint">옷 이름과 분류를 바탕으로 자동으로 분류했어요.</p></section>${safeUrl?`<p><a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">구매 페이지 보기 ↗</a></p>`:''}<div class="buttons"><button class="btn" id="editItem">수정</button><button class="btn light" id="deleteItem">삭제</button></div>`);
    get('#detailPhotos').onclick = e => { const b = (e.target as Element).closest<HTMLButtonElement>('[data-photo]'); if (!b) return; const index = Number(b.dataset.photo); const image = get<HTMLImageElement>('#detailImage'); image.src = item.photos[index]; image.alt = `${item.name} 사진 ${index+1}`; };
    get('#editItem').onclick = () => form(item.id);
    get('#deleteItem').onclick = async () => {

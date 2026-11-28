@@ -1,9 +1,11 @@
 import { createNavigation, type NavigationView, type Page, type Tab } from './navigation.js';
 import { installEditorialHome } from './editorial-home.js';
 import { installFittingZoom } from './fitting-zoom.js';
+import { installOpenAISettings } from './openai-settings.js';
 
 installEditorialHome();
 if (typeof document.querySelector === 'function') installFittingZoom();
+if (typeof document.querySelector === 'function') installOpenAISettings();
 
 const element = <T extends HTMLElement>(id: string): T => {
   const found = document.getElementById(id);
@@ -13,6 +15,7 @@ const element = <T extends HTMLElement>(id: string): T => {
 const pageNames: Page[] = ['home', 'today', 'closet', 'saved', 'settings'];
 const styleTab = element<HTMLButtonElement>('styleTab');
 const fitTab = element<HTMLButtonElement>('fitTab');
+fitTab.textContent = '내 옷 입어보기 (무료)';
 const stylePanel = element('stylePanel');
 const fitPanel = element('fitPanel');
 const view: NavigationView = {

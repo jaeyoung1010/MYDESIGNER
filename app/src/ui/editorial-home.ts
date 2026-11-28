@@ -17,6 +17,17 @@ export function installEditorialHome(): void {
   const landing = document.createElement('div');
   landing.id = 'homePage';
   landing.className = 'editorial-home';
+  const heroLooks = [
+    ['editorial/home-look-01-harrington.png', '올리브 해링턴 재킷 룩'],
+    ['editorial/home-look-02-harrington-pose.png', '네이비 스탠드칼라 재킷 룩'],
+    ['editorial/home-look-03-henley.png', '블루 헨리넥 룩'],
+    ['editorial/home-look-04-shirt-tie.png', '스트라이프 셔츠와 타이 룩'],
+    ['editorial/home-look-05-knit-pleats.png', '니트와 플리츠 팬츠 룩'],
+  ];
+  const heroSlides = heroLooks.map(([file], index) => {
+    const [nextFile] = heroLooks[(index + 1) % heroLooks.length];
+    return `<div class="editorial-hero-slide${index === 0 ? ' is-active' : ''}"><img src="./public/assets/${file}" alt=""><img src="./public/assets/${nextFile}" alt=""></div>`;
+  }).join('');
   const products = [
     ['tops/tops-1.jpg', '차분한 컬러의 상의'], ['tops/tops-2.jpg', '데일리 상의'],
     ['tops/tops-3.jpg', '편안한 니트'], ['tops/tops-4.jpg', '클래식 상의'],
@@ -27,12 +38,13 @@ export function installEditorialHome(): void {
   ].map(([file, label]) => `<div class="editorial-product"><img src="./public/wardrobe/generated/${file}" alt="${label}" loading="lazy"></div>`).join('');
   landing.innerHTML = `
     <section class="editorial-hero" aria-labelledby="editorial-hero-title">
+      <div class="editorial-hero-slides" aria-hidden="true">${heroSlides}</div>
       <div class="editorial-hero-content">
         <p>PERSONAL STYLE, EVERY DAY</p>
         <h1 id="editorial-hero-title">A wardrobe, uniquely yours.</h1>
-        <a href="#today" data-page="today" class="editorial-hero-link">오늘의 스타일 만들기</a>
+        <a href="#today" data-page="today" class="editorial-hero-link">오늘의 코디</a>
       </div>
-      <div class="editorial-hero-index" aria-hidden="true">01 <span></span> 01</div>
+      <div class="editorial-hero-index" aria-hidden="true">01 <span></span> 05</div>
     </section>
     <section class="editorial-collection" aria-labelledby="editorial-collection-title">
       <div class="editorial-collection-heading">
@@ -51,4 +63,16 @@ export function installEditorialHome(): void {
     </section>
     <div class="editorial-section-label"><span>YOUR PERSONAL STYLING</span><h2>Make it your own.</h2><p>오늘의 날씨와 순간을 위한 나만의 스타일.</p></div>`;
   today.before(landing);
+  const slides = Array.from(landing.querySelectorAll<HTMLElement>('.editorial-hero-slide'));
+  if (slides.length > 1) {
+    let active = 0;
+    const showSlide = (next: number) => {
+      slides[active]?.classList.remove('is-active');
+      active = next % slides.length;
+      slides[active]?.classList.add('is-active');
+    };
+    if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      window.setInterval(() => showSlide(active + 1), 5600);
+    }
+  }
 }

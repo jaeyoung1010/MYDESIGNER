@@ -10,8 +10,8 @@ export function recommendationDifferences(draft:RecommendationDraft,state:Pick<S
  return differences;
 }
 export function reviewStateSignature(state:State):string {return JSON.stringify({weather:state.weather,items:fingerprintItems(state.items),requestId:state.recommendationDraft?.draft.requestId,selection:state.selection?.map(slot=>({type:slot.type,id:slot.item?.id})),result:state.result?{stale:state.result.stale,time:state.result.time,itemIds:state.result.itemIds}:null});}
-export function modifiedOrigin(origin:unknown):unknown {return origin==='chatgpt_manual'||origin==='chatgpt_manual_modified'?'chatgpt_manual_modified':origin;}
-export function applyRecommendation(store:Store,draft:RecommendationDraft,raw:string,reviewedSignature?:string):Promise<void> {
+export function modifiedOrigin(origin:unknown):unknown {return origin==='chatgpt_manual'||origin==='chatgpt_manual_modified'||origin==='chatgpt_api'||origin==='chatgpt_api_modified'?(String(origin).startsWith('chatgpt_api')?'chatgpt_api_modified':'chatgpt_manual_modified'):origin;}
+export function applyRecommendation(store:Store,draft:RecommendationDraft,raw:string,reviewedSignature?:string,origin:'chatgpt_manual'|'chatgpt_api'='chatgpt_manual'):Promise<void> {
  const state=store.read();
  if(state.recommendationDraft&&state.recommendationDraft.draft.requestId!==draft.requestId)throw new Error('새 요청이 준비되어 이전 응답을 적용할 수 없습니다.');
  const response=parseRecommendation(raw,draft,state.items);const expected=reviewedSignature??reviewStateSignature(state);
@@ -19,7 +19,7 @@ export function applyRecommendation(store:Store,draft:RecommendationDraft,raw:st
  guard();
  const types=[...new Set([...response.items.map(i=>i.category),...response.missingCategories])];
  const selection=types.map(type=>({type,item:state.items.find(x=>x.id===response.items.find(i=>i.category===type)?.itemId)??null}));
- const applied={weather:{...draft.weather},occasion:draft.occasion,mood:draft.mood,note:draft.note,date:new Date(draft.createdAt).toDateString(),origin:'chatgpt_manual',requestId:draft.requestId,response,recommendationSnapshots:structuredClone(selection.flatMap(slot=>slot.item?[slot.item]:[]))};
+ const applied={weather:{...draft.weather},occasion:draft.occasion,mood:draft.mood,note:draft.note,date:new Date(draft.createdAt).toDateString(),origin,requestId:draft.requestId,response,recommendationSnapshots:structuredClone(selection.flatMap(slot=>slot.item?[slot.item]:[]))};
  return store.write({selection,applied,result:state.result?{...state.result,stale:true}:null},guard).then(ok=>{if(!ok)throw new Error('추천을 저장하지 못했습니다.');});
 }
 export function replaceSelection(source:readonly Slot[],index:number,id:string,items:readonly Item[]):Slot[] {

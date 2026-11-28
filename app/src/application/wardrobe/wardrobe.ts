@@ -1,9 +1,10 @@
 import { validateName, validateCategory, validateSourceUrl } from '../../domain/validation.js';
 import { validatePhotoCount } from '../../domain/photos.js';
 import type { IdGenerator } from '../ports.js';
+import { inferStyleTags, type StyleTag } from './style-tags.js';
 
 export interface PhotoRow { src: string; blob: Blob | null; preview: Blob | null }
-export interface Item { id: string; name: string; type: string; photos: string[]; photoBlobs?: (Blob | null)[]; photoPreviews?: (Blob | null)[]; url?: string }
+export interface Item { id: string; name: string; type: string; photos: string[]; styles?: StyleTag[]; photoBlobs?: (Blob | null)[]; photoPreviews?: (Blob | null)[]; url?: string }
 export interface WardrobeState { items: Item[]; fitSelections: string[]; selection: { type: string; item: Item | null }[] | null; result: { stale: boolean } | null }
 export interface WardrobeStore { read(): WardrobeState; write(patch: Partial<WardrobeState>): Promise<boolean> }
 export interface ItemInput { id?: string; name: string; type: string; url: string; photos: PhotoRow[] }
@@ -16,7 +17,7 @@ export function createWardrobe(store: WardrobeStore, ids: IdGenerator) {
       const state = store.read();
       const existing = input.id ? state.items.find(item => item.id === input.id) : undefined;
       if (input.id && !existing) throw new Error('수정할 옷을 찾을 수 없습니다.');
-      const item: Item = { ...existing, id: existing?.id ?? ids.next(), name, type, url,
+      const item: Item = { ...existing, id: existing?.id ?? ids.next(), name, type, styles: inferStyleTags({name, type}), url,
         photos: input.photos.map(p => p.src), photoBlobs: input.photos.map(p => p.blob), photoPreviews: input.photos.map(p => p.preview) };
       const items = existing ? state.items.map(x => x.id === item.id ? item : x) : [item, ...state.items];
       const selected = state.selection?.some(slot => slot.item?.id === item.id) ?? false;

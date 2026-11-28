@@ -62,6 +62,16 @@ body{background:var(--editorial-paper);color:var(--editorial-ink)}
 .footer{margin-top:70px}.intro h1{font-size:clamp(2.6rem,2rem + 2vw,4.3rem)}
 @media(max-width:700px){.editorial-announcement{font-size:10px}.top-inner{height:auto;min-height:78px;display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 4%}.brand{text-align:center;font-size:22px}.brand small,.edition{display:none}.nav{width:100%;gap:0;justify-content:space-around}.nav button{font-size:11px}.editorial-hero{height:70dvh;min-height:440px;background-position:85% center}.editorial-hero-content{justify-self:start;text-align:left;max-width:55%;padding-left:6%}.editorial-hero-content h1{font-size:1.35rem}.editorial-collection-heading{padding:70px 5% 32px}.editorial-view{position:static;display:block;margin:18px auto 0}.editorial-products{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}.editorial-collection-footer{padding:45px 0 75px}.editorial-section-label{padding-bottom:35px}}
 
+/* 첫 화면 생성 룩 슬라이드 */
+.editorial-hero{background:#e4e4e0}
+.editorial-hero-slides{position:absolute;inset:0;overflow:hidden;background:#e4e4e0}
+.editorial-hero-slide{position:absolute;inset:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);column-gap:24%;opacity:0;transition:opacity 1.2s ease-in-out}
+.editorial-hero-slide img{display:block;justify-self:center;width:auto;max-width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;mask-image:linear-gradient(to right,transparent,#000 15%,#000 85%,transparent)}
+.editorial-hero-slide.is-active{opacity:1}
+.editorial-hero-content{position:relative;z-index:2;background:transparent;padding:22px 16px;backdrop-filter:none}
+@media(max-width:700px){.editorial-hero-slide{column-gap:0}.editorial-hero-slide img{object-fit:contain;object-position:center top}.editorial-hero-content{justify-self:center;align-self:end;text-align:center;max-width:100%;padding:18px 16px 48px;background:#e4e4e0e8}.editorial-hero-content h1{font-size:1.35rem}}
+@media(prefers-reduced-motion:reduce){.editorial-hero-slide{transition:none}}
+
 /* 에디토리얼 제목과 같은 산세리프 글꼴을 사이트 전반에 사용합니다. */
 body,.brand,.brand small,.intro h1,.intro-right,.section-head h2,.page-heading h1,.saved-banner h2,.editorial-section-label h2{font-family:Arial,'Apple SD Gothic Neo','Noto Sans KR',sans-serif}
 .brand{letter-spacing:-.03em;font-weight:500}
@@ -164,6 +174,15 @@ body,.brand,.brand small,.intro h1,.intro-right,.section-head h2,.page-heading h
   background: var(--today-model);
 }
 #todayPage .stage-meta { top: 18px; left: 18px; right: 18px; gap: 8px; }
+
+/* 이미지 생성 시간은 예측할 수 없으므로 완료율 대신 진행 중임을 표시합니다. */
+.fitting-loading{position:absolute;inset:0;z-index:4;display:grid;place-items:center;padding:24px;background:rgba(27,27,25,.22);pointer-events:none}
+.fitting-loading-card{width:min(100%,300px);padding:24px;background:var(--white);color:var(--ink);box-shadow:0 8px 32px rgba(27,27,25,.12)}
+.fitting-loading-kicker{font-size:10px;font-weight:700;letter-spacing:1.5px}
+.fitting-loading-card p{margin:12px 0 14px;font-size:15px;font-weight:600;line-height:1.5}
+.fitting-loading-card progress{display:block;width:100%;height:6px;accent-color:var(--ink)}
+.fitting-loading-note{display:block;margin-top:12px;color:#625e57;font-size:12px;line-height:1.5}
+@media(prefers-reduced-motion:reduce){.fitting-loading-card progress{visibility:hidden}.fitting-loading-card{background:var(--white)}.fitting-loading-card p{margin-bottom:0}.fitting-loading-note{margin-top:0}}
 #todayPage .stage-meta .badge,
 #todayPage .stage-bottom span,
 #todayPage .stage-bottom .badge {
@@ -176,6 +195,8 @@ body,.brand,.brand small,.intro h1,.intro-right,.section-head h2,.page-heading h
 #todayPage .stage-caption { padding: 20px 0 10px; align-items: end; }
 #todayPage .stage-caption h2 { color: var(--today-ink); font-size: 17px; font-weight: 500; margin: 8px 0; }
 #todayPage .stage-caption p { color: var(--today-muted); font-size: 12px; }
+/* 코디 캡션은 모델 아래에서 반복되지 않도록 숨기고 Today's Selection을 바로 보여줍니다. */
+#todayPage .stage-caption { display: none; }
 
 #todayPage .tabs { border-bottom: 1px solid var(--today-line); }
 #todayPage .tabs button {
@@ -252,6 +273,38 @@ body,.brand,.brand small,.intro h1,.intro-right,.section-head h2,.page-heading h
   #todayPage > .saved-banner { padding: 28px 24px; gap: 15px; }
   #todayPage .saved-banner h2 { font-size: 23px; }
 }
+
+/* 옷의 분위기를 한눈에 확인할 수 있는 자동 스타일 태그 */
+.style-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 8px 0 2px;
+}
+.style-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--white);
+  color: var(--ink);
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: .02em;
+}
+.style-profile {
+  margin: 20px 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.style-profile h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.style-profile .hint { margin: 8px 0 0; }
 
 /* Wardrobe: a quiet, product-first continuation of the editorial home. */
 html body #closetPage {
@@ -581,4 +634,77 @@ html body #closetPage {
   #settingsPage .page-heading { padding: 56px 0 32px; }
   #settingsPage .settings-grid { grid-template-columns: minmax(0, 1fr); gap: 44px; padding-top: 36px; }
   #settingsPage .setting-card + .setting-card { padding-top: 36px; border-top: 1px solid var(--editorial-line); }
+}
+
+/* Fitting instructions stay compact until the optional ChatGPT workflow is requested. */
+#todayPage #fitPanel .fitting-guide {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 24px 0 18px;
+  padding: 0;
+  list-style: none;
+}
+#todayPage #fitPanel .fitting-guide-step {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+#todayPage #fitPanel .fitting-guide-number {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: .08em;
+}
+#todayPage #fitPanel .fitting-guide-step > span:last-child {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+#todayPage #fitPanel .fitting-guide-step strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+#todayPage #fitPanel .fitting-guide-step small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+#todayPage #fitPanel details {
+  margin: 18px 0 0;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+#todayPage #fitPanel details summary {
+  padding: 15px 16px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+#todayPage #fitPanel details[open] summary { border-bottom: 1px solid var(--line); }
+#todayPage #fitPanel details > :not(summary) { margin-inline: 16px; }
+#todayPage #fitPanel details > .manual-step { margin-top: 20px; }
+#todayPage #fitPanel details > .field:last-of-type { margin-bottom: 20px; }
+#todayPage #recommend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+}
+.chatgpt-mark {
+  display: block;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 2px;
+  box-sizing: border-box;
+  object-fit: contain;
+  background: #fff;
+  border-radius: 4px;
+}
+@media (max-width: 700px) {
+  #todayPage #fitPanel .fitting-guide { grid-template-columns: minmax(0, 1fr); }
 }
