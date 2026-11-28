@@ -42,7 +42,7 @@ export function installEditorialHome(): void {
       <div class="editorial-hero-content">
         <p>PERSONAL STYLE, EVERY DAY</p>
         <h1 id="editorial-hero-title">A wardrobe, uniquely yours.</h1>
-        <a href="#today" data-page="today" class="editorial-hero-link">오늘의 코디</a>
+        <a href="#today" data-page="today" class="editorial-hero-link" lang="en">Today's Outfit</a>
       </div>
       <div class="editorial-hero-index" aria-hidden="true">01 <span></span> 05</div>
     </section>
@@ -51,7 +51,6 @@ export function installEditorialHome(): void {
         <p>CURATED FOR YOU</p>
         <h2 id="editorial-collection-title">THE WARDROBE EDIT</h2>
         <span>나의 취향을 채워가는 옷장</span>
-        <button type="button" data-page="closet" class="editorial-view">내 옷장 보기</button>
       </div>
       <div class="editorial-viewport" tabindex="0" role="region" aria-label="옷 이미지 목록">
         <div class="editorial-track">
@@ -59,7 +58,7 @@ export function installEditorialHome(): void {
           <div class="editorial-products" aria-hidden="true">${products}</div>
         </div>
       </div>
-      <div class="editorial-collection-footer"><button type="button" data-page="closet" class="editorial-outline">내 옷장 둘러보기</button></div>
+      <div class="editorial-collection-footer"><button type="button" data-page="closet" class="editorial-outline" lang="en">Explore My Closet</button></div>
     </section>
     <div class="editorial-section-label"><span>YOUR PERSONAL STYLING</span><h2>Make it your own.</h2><p>오늘의 날씨와 순간을 위한 나만의 스타일.</p></div>`;
   today.before(landing);

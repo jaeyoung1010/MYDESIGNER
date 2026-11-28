@@ -16,7 +16,7 @@ export function createFittingPanel(deps:Dependencies) {
   guide.setAttribute('aria-label','피팅 사용 방법');
   for(const [number,title,description] of [
    ['01','옷 선택','위의 카테고리에서 입혀볼 옷 사진을 눌러 선택하세요.'],
-   ['02','모델에 적용','선택한 조합이 왼쪽 Personal Fitting 모델에 바로 반영됩니다.'],
+   ['02','피팅 만들기','필수 옷을 고른 후 생성 버튼을 누르면 AI 피팅이 시작됩니다.'],
    ['03','결과 저장','완성된 사진을 기준으로 삼거나 원래 모델로 되돌릴 수 있어요.']
   ] as const){
    const step=document.createElement('li');step.className='fitting-guide-step';

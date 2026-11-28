@@ -1,5 +1,9 @@
 [
   {
+    "old": "<article class=\"item-card\"><div class=\"item-img\"><img src=\"${x.photos[0]}\" alt=\"${escapeHtml(x.name)}\"></div><div class=\"tag\">${escapeHtml(x.type)} · MY CLOSET</div><h3>${escapeHtml(x.name)}</h3><button class=\"text-btn\" data-detail=\"${x.id}\">상세 보기 ↗</button></article>",
+    "new": "<article class=\"item-card\"><button type=\"button\" class=\"item-img fit-image-button\" data-detail=\"${escapeHtml(x.id)}\" aria-label=\"${escapeHtml(x.name)} 상세 보기\"><img src=\"${x.photos[0]}\" alt=\"\"></button><div class=\"tag\">${escapeHtml(x.type)} · MY CLOSET</div><h3>${escapeHtml(x.name)}</h3></article>"
+  },
+  {
     "old": "'직접 설정하거나 현재 위치 날씨를 불러오세요.'",
     "new": "'날씨 수정에서 설정해 주세요.'"
   },

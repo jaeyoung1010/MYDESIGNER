@@ -8,6 +8,7 @@ test('원본 시안의 마크업, 스타일, 모델 사진과 나머지 스크�
   const expected = JSON.parse(await read('../baseline/manifest.json'));
   let markup = (await read('../../index.html')).toString();
   markup = markup.replace('<a class="skip-link" href="#mainContent">본문 바로가기</a>', '')
+    .replace(`<nav class="nav" aria-label="Main navigation" lang="en"><button data-page="today" class="active">Today's Outfit</button><button data-page="closet">My Closet</button><button data-page="saved">Saved Looks</button><button data-page="settings">Settings</button></nav>`, '<nav class="nav" aria-label="주 메뉴"><button data-page="today" class="active">오늘의 코디</button><button data-page="closet">내 옷장</button><button data-page="saved">저장한 코디</button><button data-page="settings">설정</button></nav>')
     .replace('<main id="mainContent" class="wrap" tabindex="-1">', '<main class="wrap">')
     .replace('<link rel="stylesheet" href="./src/ui/style.css">', '<STYLE>')
     .replace('./public/assets/model-base.png', '<MODEL>')

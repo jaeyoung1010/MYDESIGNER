@@ -1,9 +1,11 @@
 import { createNavigation, type NavigationView, type Page, type Tab } from './navigation.js';
 import { installEditorialHome } from './editorial-home.js';
+import { installLookbook, syncLookbook } from './lookbook.js';
 import { installFittingZoom } from './fitting-zoom.js';
 import { installOpenAISettings } from './openai-settings.js';
 
 installEditorialHome();
+installLookbook();
 if (typeof document.querySelector === 'function') installFittingZoom();
 if (typeof document.querySelector === 'function') installOpenAISettings();
 
@@ -12,15 +14,18 @@ const element = <T extends HTMLElement>(id: string): T => {
   if (!found) throw new Error(`Missing element: ${id}`);
   return found as T;
 };
-const pageNames: Page[] = ['home', 'today', 'closet', 'saved', 'settings'];
+const pageNames: Page[] = ['home', 'today', 'lookbook', 'closet', 'saved', 'settings'];
 const styleTab = element<HTMLButtonElement>('styleTab');
 const fitTab = element<HTMLButtonElement>('fitTab');
-fitTab.textContent = '내 옷 입어보기 (무료)';
+fitTab.textContent = '내 옷 입어보기';
 const stylePanel = element('stylePanel');
 const fitPanel = element('fitPanel');
 const view: NavigationView = {
   showPage(page) {
-    for (const name of pageNames) element(`${name}Page`).hidden = name !== page;
+    for (const name of pageNames) {
+      const pageElement = document.getElementById(`${name}Page`);
+      if (pageElement) pageElement.hidden = name !== page;
+    }
     document.querySelectorAll<HTMLButtonElement>('.nav button').forEach(button => {
       const selected = button.dataset.page === page;
       button.classList.toggle('active', selected);
@@ -49,6 +54,7 @@ document.addEventListener('click', event => {
   if (button?.dataset.page && navigation.go(button.dataset.page)) {
     event.preventDefault();
     if (window.history && window.location?.hash !== `#${button.dataset.page}`) window.history.pushState(null, '', `#${button.dataset.page}`);
+    if (button.dataset.page === 'lookbook') syncLookbook('lookbook');
   }
 });
 styleTab.addEventListener('click', () => navigation.selectTab('style'));
@@ -66,9 +72,14 @@ for (const [button, other, tab] of [[styleTab, fitTab, 'fitting'], [fitTab, styl
 }
 function showLocation(): void {
   const hash = window.location?.hash.slice(1);
-  const page = hash === 'daily-studio' ? 'today' : pageNames.find(name => name === hash) ?? 'home';
+  const page = hash === 'daily-studio' ? 'today' : hash?.startsWith('lookbook-') ? 'lookbook' : pageNames.find(name => name === hash) ?? 'home';
   view.showPage(page);
+  if (page === 'lookbook') syncLookbook(hash ?? 'lookbook');
 }
 window.addEventListener?.('popstate', showLocation);
+window.addEventListener?.('hashchange', () => {
+  showLocation();
+  if (window.location?.hash.startsWith('#lookbook')) window.scrollTo({ top: 0, behavior: 'auto' });
+});
 showLocation();
 navigation.selectTab('style');
