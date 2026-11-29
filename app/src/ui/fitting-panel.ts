@@ -25,7 +25,11 @@ export function createFittingPanel(deps:Dependencies) {
   }
   details.before(guide);
   const summary=details.querySelector('summary');
-  if(summary)summary.textContent='사진으로 직접 만들기 · ChatGPT (선택)';
+  if(summary){
+   const mark=document.createElement('img');mark.className='chatgpt-mark';mark.src='./public/assets/chatgpt-logo.png';mark.alt='';mark.setAttribute('aria-hidden','true');mark.width=24;mark.height=24;
+   const label=document.createElement('span');label.textContent='ChatGPT를 이용한 나만의 피팅 만들기 (무료)';
+   summary.replaceChildren(mark,label);
+  }
  }
  const status=document.createElement('p');status.id='fittingDownloadStatus';status.className='hint';status.setAttribute('role','status');downloads.after(status);
  const promptStatus=document.createElement('p');promptStatus.id='fittingPromptStatus';promptStatus.className='hint';promptStatus.setAttribute('role','status');prompt.after(promptStatus);

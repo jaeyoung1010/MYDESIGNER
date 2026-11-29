@@ -1,7 +1,7 @@
 import { validateName } from '../../domain/validation.js';
 import type { FittingItem,FittingResult } from '../fitting/import.js';
 interface Slot {type:string;item:FittingItem|null}
-export interface Look {id:string;name:string;time:number;selection:Slot[];applied:Record<string,unknown>;conditions?:Record<string,unknown>;image:string;imageLabel:string;fittingStatus:'none'|'match'|'mismatch';modelId?:string;fittingId?:string;fittingSnapshot?:FittingResult}
+export interface Look {id:string;name:string;time:number;selection:Slot[];applied:Record<string,unknown>;conditions?:Record<string,unknown>;image:string;imageLabel:string;fittingStatus:'none'|'match'|'mismatch';kind?:'fitting-photo';modelId?:string;fittingId?:string;fittingSnapshot?:FittingResult}
 interface State {items:FittingItem[];model:string|null;modelId?:string;result:FittingResult|null;selection:Slot[]|null;applied:Record<string,unknown>|null;looks:Look[];showOriginal?:boolean;fitSelections?:string[];weather?:unknown;occasion?:string;mood?:string;note?:string}
 interface Store {read():State;write(patch:object,guard?:()=>void):Promise<boolean>}
 export function fittingMatchesSelection(state:State,sample:string):boolean {

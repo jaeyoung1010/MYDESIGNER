@@ -1,5 +1,5 @@
 export type Page = 'home' | 'today' | 'lookbook' | 'closet' | 'saved' | 'settings';
-export type Tab = 'style' | 'fitting';
+export type Tab = 'style' | 'fitting' | 'accessories';
 export interface NavigationView {
   showPage(page: Page): void;
   showTab(tab: Tab): void;

@@ -223,7 +223,26 @@ body,.brand,.brand small,.intro h1,.intro-right,.section-head h2,.page-heading h
   aspect-ratio: var(--model-aspect-ratio);
   background: var(--today-model);
 }
+/* 액세서리 탭은 별도의 얼굴·어깨 사진을 사용합니다. */
+#todayPage:has(#accessoryTab[aria-selected="true"]) .stage-img {
+  aspect-ratio: 1 / 1;
+  background: #fff;
+}
+#todayPage:has(#accessoryTab[aria-selected="true"]) .stage-img #modelImg {
+  visibility: hidden;
+}
+#todayPage .stage-img #accessoryModelImg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: center; }
+#todayPage:has(#accessoryTab[aria-selected="true"]) .fitting-zoom,
+#todayPage:has(#accessoryTab[aria-selected="true"]) #showOriginal { display: none; }
 #todayPage .stage-meta { top: 18px; left: 18px; right: 18px; gap: 8px; }
+#todayPage .stage-bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, 25%) minmax(0, 1fr); align-items: end; gap: 6px; }
+/* 정사각형 화면에 가로가 긴 기준 사진이 맞춰지면서 생기는 아래 여백을 보정합니다. */
+#todayPage:has(#accessoryTab[aria-selected="true"]) .stage-bottom { bottom: calc(19px + 4.31%); }
+#todayPage .stage-bottom #stageStatus { grid-column: 1; justify-self: start; min-width: 0; }
+#todayPage .stage-bottom #showOriginal { grid-column: 3; justify-self: end; }
+#todayPage #saveFittingPhoto { grid-column: 2; width: 100%; min-height: 36px; text-align: center; white-space: nowrap; text-decoration: none; border: 1px solid transparent; }
+#todayPage #saveFittingPhoto:hover { border-color: var(--today-ink); }
+#todayPage #saveFittingPhoto:active { background: var(--today-line); }
 
 /* 이미지 생성 시간은 예측할 수 없으므로 완료율 대신 진행 중임을 표시합니다. */
 .fitting-loading{position:absolute;inset:0;z-index:4;display:grid;place-items:center;padding:24px;background:rgba(27,27,25,.22);pointer-events:none}
@@ -728,17 +747,37 @@ html body #closetPage {
   margin: 18px 0 0;
   border: 1px solid var(--line);
   background: var(--paper);
+  padding: 0;
 }
 #todayPage #fitPanel details summary {
-  padding: 15px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 46px;
+  padding: 15px 19px;
+  list-style: none;
+  background: #1e1e1c;
+  color: white;
   font-size: 12px;
+  font-weight: 600;
   line-height: 1.4;
+  text-align: center;
 }
+#todayPage #fitPanel details summary::-webkit-details-marker { display: none; }
+#todayPage #fitPanel details summary::after { content: '▾'; flex: none; }
+#todayPage #fitPanel details[open] summary::after { content: '▴'; }
 #todayPage #fitPanel details[open] summary { border-bottom: 1px solid var(--line); }
 #todayPage #fitPanel details > :not(summary) { margin-inline: 16px; }
 #todayPage #fitPanel details > .manual-step { margin-top: 20px; }
 #todayPage #fitPanel details > .field:last-of-type { margin-bottom: 20px; }
 #todayPage #recommend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+}
+#todayPage #generateSelectedFitting {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -755,6 +794,18 @@ html body #closetPage {
   background: #fff;
   border-radius: 4px;
 }
+.wardrobe-ai { margin: 20px 0; padding: 16px; border: 1px solid var(--line); background: var(--paper); }
+.wardrobe-ai h3 { margin: 0 0 8px; font-size: 14px; }
+.wardrobe-ai .field { margin: 12px 0; }
+.wardrobe-ai #cleanWardrobePhoto { display: flex; align-items: center; justify-content: center; gap: 9px; }
+.wardrobe-ai-result { display: flex; flex-wrap: wrap; gap: 16px; align-items: start; margin-top: 12px; }
+.wardrobe-ai-result img { width: 140px; max-width: 100%; aspect-ratio: 3 / 4; object-fit: contain; background: white; }
+.wardrobe-ai-result > div { flex: 1 1 200px; }
+#todayPage .tabs { overflow-x: auto; }
+#todayPage .tabs button { flex: 1 0 145px; width: auto; }
+#accessoryPanel .accessory-empty { padding: 18px; background: var(--today-surface, #f4f4f4); font-size: 12px; line-height: 1.6; }
+#accessoryPanel .accessory-choice { margin: 18px 0 12px; padding: 12px; background: var(--today-surface, #f4f4f4); display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+#accessoryPanel #accessoryGenerate { display: flex; align-items: center; justify-content: center; gap: 9px; }
 @media (max-width: 700px) {
   #todayPage #fitPanel .fitting-guide { grid-template-columns: minmax(0, 1fr); }
 }
@@ -775,12 +826,12 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 }
 
 .fit-choices { margin: 22px 0; }
-#fitChoiceSummary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
-#fitChoiceSummary > div { min-width: 0; padding: 10px 12px; background: #f7f7f6; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-#fitChoiceSummary .fit-choice-copy { min-width: 0; flex: 1; }
-#fitChoiceSummary span, #fitChoiceSummary strong { display: block; }
-#fitChoiceSummary span { color: #666; font-size: 11px; margin-bottom: 5px; }
-#fitChoiceSummary strong { font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
+#fitChoiceSummary, #accessoryChoiceSummary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
+#fitChoiceSummary > div, #accessoryChoiceSummary > div { min-width: 0; padding: 10px 12px; background: #f7f7f6; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#fitChoiceSummary .fit-choice-copy, #accessoryChoiceSummary .fit-choice-copy { min-width: 0; flex: 1; }
+#fitChoiceSummary span, #fitChoiceSummary strong, #accessoryChoiceSummary span, #accessoryChoiceSummary strong { display: block; }
+#fitChoiceSummary span, #accessoryChoiceSummary span { color: #666; font-size: 11px; margin-bottom: 5px; }
+#fitChoiceSummary strong, #accessoryChoiceSummary strong { font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
 .fit-choice-clear { flex: 0 0 auto; min-block-size: 28px; padding: 5px 8px; border: 1px solid #d5d3cc; background: #fff; color: #595751; font-size: 10px; white-space: nowrap; }
 .fit-choice-clear:hover:not(:disabled) { border-color: #222; color: #222; }
 .fit-choice-clear:focus-visible { outline: 2px solid #846f58; outline-offset: 2px; }
@@ -817,3 +868,9 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
   .lookbook-detail-header p { right: 5%; bottom: 23px; }
   .lookbook-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* 피팅 비교창에서 사진을 충분히 크게 볼 수 있도록 별도 너비를 사용합니다. */
+#modal:has(#comparisonResult) { width: min(1200px, calc(100% - 32px)); }
+#comparisonResult .comparison-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 24px; }
+#comparisonResult .comparison-grid article { min-width: 0; }
+#comparisonResult .comparison-grid img { display: block; width: 100%; height: min(65vh, 680px); object-fit: contain; }

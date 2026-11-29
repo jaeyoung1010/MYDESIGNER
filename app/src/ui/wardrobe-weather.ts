@@ -4,6 +4,7 @@ import { updatePhotoOrder, type PhotoAction } from '../application/wardrobe/phot
 import { CATEGORIES, ValidationError } from '../domain/types.js';
 import { validateSourceUrl } from '../domain/validation.js';
 import { styleTagsFor } from '../application/wardrobe/style-tags.js';
+import { fittingImageData } from '../adapters/ai/fitting-request.js';
 
 type State = ReturnType<WardrobeStore['read']> & { weather: ManualWeather | null };
 interface Dependencies {
@@ -60,6 +61,14 @@ export function installWardrobeWeather(deps: Dependencies): void {
    let rows: PhotoRow[] = existing ? existing.photos.map((src,i)=>({src,blob:existing.photoBlobs?.[i] ?? null,preview:existing.photoPreviews?.[i] ?? null})) : [];
    deps.open(existing?'옷 수정':'옷 추가', `<p class="hint">정면, 뒷면, 디테일까지 한 옷에 사진 6장을 등록할 수 있어요.</p><form id="itemForm" aria-labelledby="modalTitle" novalidate><label class="field">옷 이름 *<input name="name" required maxlength="50" value="${esc(existing?.name ?? '')}" placeholder="예: 크림색 가디건" autofocus></label><label class="field">분류 *<select name="type" required>${CATEGORIES.map(x=>`<option ${x===existing?.type?'selected':''}>${x}</option>`).join('')}</select></label><label class="field">사진 추가 · 최대 6장<input id="photoInput" type="file" accept="image/png,image/jpeg,image/webp" multiple aria-describedby="photoError"></label><div class="photo-list" id="photos"></div><p class="hint" id="photoError" aria-live="polite">JPEG · PNG · WebP / 사진당 최대 15MB</p><label class="field">구매 페이지 주소 <span>선택</span><input name="url" type="url" value="${esc(existing?.url ?? '')}" placeholder="https://" autocapitalize="none" spellcheck="false"></label><p id="itemError" class="hint" role="status" tabindex="-1"></p><div class="buttons"><button class="btn" type="submit">저장하기</button><button class="btn light" id="cancelItem" type="button">취소</button></div><div id="discardPrompt" hidden><p id="discardExplanation">저장하지 않은 변경 내용이 있어요. 버리시겠어요?</p><div class="buttons"><button type="button" class="btn light" id="discardChanges">변경 내용 버리기</button><button type="button" class="btn" id="keepEditing" aria-describedby="discardExplanation">계속 편집</button></div></div></form>`);
    const element = get<HTMLFormElement>('#itemForm'); let changed = false, busy = false;
+   const aiSection = document.createElement('section');
+   aiSection.className = 'wardrobe-ai';
+   aiSection.innerHTML = `<h3>사진을 깔끔하게 정리하기</h3><p class="hint">옷 사진을 추가하고 대표 사진으로 선택한 뒤 AI 정리를 눌러 주세요. 정리된 사진은 확인 후 대표 사진으로 적용할 수 있어요.</p><label class="field">카메라로 옷 촬영하기<input id="cameraPhotoInput" type="file" accept="image/png,image/jpeg,image/webp" capture="environment" aria-describedby="photoError"></label><button type="button" class="btn full" id="cleanWardrobePhoto"><img class="chatgpt-mark" src="./public/assets/chatgpt-logo.png" alt="" aria-hidden="true" width="24" height="24" decoding="async"><span>대표 사진 AI 정리 (유료)</span></button><p class="hint">버튼을 누르면 대표 사진이 OpenAI에 전송되고 API 요금이 발생해요. 결과가 원본과 다를 수 있으니 확인해 주세요.</p><p id="cleanWardrobeStatus" class="hint" role="status"></p><div id="cleanWardrobeResult" class="wardrobe-ai-result" hidden><img id="cleanWardrobePreview" alt="AI가 정리한 옷 사진 미리보기"><div><p class="hint">원본과 비교해 색상과 디자인을 확인해 주세요. 적용하면 원본은 다음 사진으로 보관됩니다.</p><button type="button" class="btn" id="applyWardrobePhoto">이 사진을 대표 사진으로 적용</button></div></div>`;
+   get('#photoError').after(aiSection);
+   for (const input of [get<HTMLInputElement>('#photoInput'), get<HTMLInputElement>('#cameraPhotoInput')]) input.accept += ',image/heic,image/heif,.heic,.heif';
+   get('#photoError').textContent = 'JPEG · PNG · WebP · HEIC / 사진당 최대 15MB';
+   let generatedRow: PhotoRow | null = null;
+   const clearGenerated = () => { generatedRow = null; get('#cleanWardrobeResult').hidden = true; };
    const markDirty = () => { changed = true; hasUnsavedChanges = true; };
    const tryClose = () => { if (busy) return false; if (!changed) return true; get('#discardPrompt').hidden = false; get<HTMLButtonElement>('#keepEditing').focus(); return false; };
    requestClose = tryClose;
@@ -69,11 +78,50 @@ export function installWardrobeWeather(deps: Dependencies): void {
    element.oninput = event => { if ((event.target as HTMLElement).id !== 'photoInput') markDirty(); };
    const refresh = () => { get('#photos').innerHTML = rows.map(({src},i)=>`<div class="photo"><img src="${esc(src)}" alt="선택한 사진 ${i+1}"><small>${i===0?'대표 사진':`${i+1}번째 사진`}</small><div><button type="button" data-action="first" data-i="${i}" aria-label="사진 ${i+1} 대표로 지정">대표</button><button type="button" data-action="up" data-i="${i}" aria-label="사진 ${i+1} 앞으로 이동">←</button><button type="button" data-action="down" data-i="${i}" aria-label="사진 ${i+1} 뒤로 이동">→</button><button type="button" data-action="remove" data-i="${i}" aria-label="사진 ${i+1} 삭제">삭제</button></div></div>`).join(''); };
    refresh();
-   get('#photos').onclick = e => { const b = (e.target as Element).closest<HTMLButtonElement>('[data-action]'); if (!b || busy) return; const index=Number(b.dataset.i), action=b.dataset.action as PhotoAction; rows=updatePhotoOrder(rows,index,action); markDirty(); refresh(); const next=action==='remove'?Math.min(index,rows.length-1):action==='first'?0:action==='up'?Math.max(0,index-1):Math.min(rows.length-1,index+1); (document.querySelector<HTMLButtonElement>(`#photos [data-i="${Math.max(0,next)}"][data-action="${action==='remove'?'remove':action}"]`) ?? document.querySelector<HTMLButtonElement>('#photoInput'))?.focus(); };
-   get<HTMLInputElement>('#photoInput').onchange = async e => {
+   get('#photos').onclick = e => { const b = (e.target as Element).closest<HTMLButtonElement>('[data-action]'); if (!b || busy) return; const index=Number(b.dataset.i), action=b.dataset.action as PhotoAction; rows=updatePhotoOrder(rows,index,action); clearGenerated(); markDirty(); refresh(); const next=action==='remove'?Math.min(index,rows.length-1):action==='first'?0:action==='up'?Math.max(0,index-1):Math.min(rows.length-1,index+1); (document.querySelector<HTMLButtonElement>(`#photos [data-i="${Math.max(0,next)}"][data-action="${action==='remove'?'remove':action}"]`) ?? document.querySelector<HTMLButtonElement>('#photoInput'))?.focus(); };
+   const addPhotos = async (e: Event) => {
      const input=e.currentTarget as HTMLInputElement; if (busy) return; const files=Array.from(input.files ?? []); input.value=''; busy=true; input.disabled=true; const errors: string[]=[];
+     if(files.length) { clearGenerated(); get('#photoError').textContent='사진을 준비하고 있어요. 잠시만 기다려 주세요.'; }
      for (const file of files) { if (rows.length>=6) { errors.push(`${file.name}: 사진은 최대 6장까지 추가할 수 있어요.`); continue; } try { let prepared: {original: Blob; preview: Blob} | undefined; const src=await deps.fileData(file, p=>prepared=p); if (!prepared) throw new Error('사진을 준비하지 못했습니다.'); rows.push({src,blob:prepared.original,preview:prepared.preview}); markDirty(); } catch (error) { errors.push(`${file.name}: ${error instanceof Error ? error.message : '사진을 읽지 못했습니다.'}`); } }
      busy=false; input.disabled=false; get('#photoError').textContent=errors.join(' ') || '사진이 추가되었어요.'; refresh();
+   };
+   get<HTMLInputElement>('#photoInput').onchange = addPhotos;
+   get<HTMLInputElement>('#cameraPhotoInput').onchange = addPhotos;
+   get<HTMLButtonElement>('#cleanWardrobePhoto').onclick = async () => {
+     if (busy) return;
+     const status = get('#cleanWardrobeStatus');
+     if (!rows.length) { status.textContent = '먼저 정리할 옷 사진을 추가해 주세요.'; return; }
+     if (rows.length >= 6) { status.textContent = '원본과 정리된 사진을 함께 보관하려면 사진을 5장 이하로 선택해 주세요.'; return; }
+     busy = true; const button = get<HTMLButtonElement>('#cleanWardrobePhoto'); button.disabled = true;
+     get<HTMLInputElement>('#photoInput').disabled = true; get<HTMLInputElement>('#cameraPhotoInput').disabled = true;
+     clearGenerated(); status.textContent = 'AI가 사진을 정리하고 있어요. 잠시만 기다려 주세요.';
+     try {
+       const source = rows[0];
+       const image = source.blob && source.blob.size > 8 * 1024 * 1024 && source.preview
+         ? await new Promise<string>((resolve,reject) => { const reader=new FileReader(); reader.onload=()=>typeof reader.result==='string'?resolve(reader.result):reject(new Error('사진을 읽지 못했어요.')); reader.onerror=()=>reject(new Error('사진을 읽지 못했어요.')); reader.readAsDataURL(source.preview!); })
+         : await fittingImageData(source.src);
+       const settingsResponse = await fetch('/api/settings/openai', {cache:'no-store'});
+       const settings = await settingsResponse.json();
+       if (!settingsResponse.ok || !settings.configured) throw new Error(settings.error || '설정에서 OpenAI API 키를 연결해 주세요.');
+       const response = await fetch('/api/wardrobe-image', {method:'POST',headers:{'content-type':'application/json','x-mydesigner-token':settings.token},body:JSON.stringify({image}),signal:AbortSignal.timeout(240000)});
+       const result = await response.json().catch(()=>({}));
+       if (!response.ok) throw new Error(result.error || '사진을 정리하지 못했어요.');
+       if (typeof result.image !== 'string' || !result.image.startsWith('data:image/png;base64,')) throw new Error('정리된 사진을 읽지 못했어요.');
+       const blob = await (await fetch(result.image)).blob();
+       let prepared: {original: Blob; preview: Blob} | undefined;
+       const src = await deps.fileData(new File([blob], 'ai-wardrobe.png', {type:'image/png'}), value => { prepared=value; });
+       if (!prepared) throw new Error('정리된 사진을 준비하지 못했어요.');
+       generatedRow = {src,blob:prepared.original,preview:prepared.preview};
+       get<HTMLImageElement>('#cleanWardrobePreview').src = src;
+       get('#cleanWardrobeResult').hidden = false;
+       status.textContent = '정리 완료! 사진을 확인한 뒤 적용해 주세요.';
+     } catch (error) { status.textContent = error instanceof Error ? error.message : '사진을 정리하지 못했어요.'; }
+     finally { busy=false; button.disabled=false; get<HTMLInputElement>('#photoInput').disabled=false; get<HTMLInputElement>('#cameraPhotoInput').disabled=false; }
+   };
+   get<HTMLButtonElement>('#applyWardrobePhoto').onclick = () => {
+     if (busy || !generatedRow || rows.length >= 6) return;
+     rows.unshift(generatedRow); clearGenerated(); markDirty(); refresh();
+     get('#cleanWardrobeStatus').textContent = '정리된 사진을 대표 사진으로 적용했어요. 저장하기를 눌러 옷장에 추가해 주세요.';
    };
    element.onsubmit = async e => {
      e.preventDefault(); if (busy) return;

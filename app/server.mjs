@@ -134,6 +134,43 @@ export async function generateFittingImage(payload, fetchImpl = fetch, apiKey = 
   return `data:image/png;base64,${encoded}`;
 }
 
+export async function generateWardrobeImage(image, fetchImpl = fetch, apiKey = process.env.OPENAI_API_KEY) {
+  const photo = parseDataUrl(image);
+  const form = new FormData();
+  form.append('model', DEFAULT_MODEL);
+  form.append('quality', process.env.OPENAI_IMAGE_QUALITY || 'medium');
+  form.append('size', process.env.OPENAI_IMAGE_SIZE || '1024x1536');
+  form.append('image[]', new Blob([photo.buffer], { type: photo.mime }), `garment${extensionFor(photo.mime)}`);
+  form.append('prompt', 'Create a clean, realistic e-commerce catalog photograph of the single garment or accessory in the reference image. Isolate the actual item, remove the person, hanger and surrounding scene, and arrange the item naturally in a centered, complete front-facing product view on a plain white background. Preserve the original color, material, pattern, proportions, logos and distinctive construction as faithfully as possible. Do not invent details, add text, or include a mannequin.');
+  const response = await fetchImpl('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { authorization: `Bearer ${apiKey}` }, body: form });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error(result?.error?.message || `사진 정리에 실패했어요 (${response.status}).`), { statusCode: response.status >= 500 ? 502 : 400 });
+  const encoded = result?.data?.[0]?.b64_json;
+  if (typeof encoded !== 'string' || !encoded) throw Object.assign(new Error('정리된 사진을 받지 못했어요.'), { statusCode: 502 });
+  return `data:image/png;base64,${encoded}`;
+}
+
+export async function generateAccessoryFitting(body, fetchImpl = fetch, apiKey = process.env.OPENAI_API_KEY) {
+  const categories = { '안경': 'glasses on the face', '귀걸이': 'earrings on the ears', '목걸이': 'necklace on the neck' };
+  const references = Array.isArray(body?.items) ? body.items : body?.category ? [{category:body.category,photo:body.accessory}] : [];
+  if (!references.length || references.length > 3 || references.some(item => !item || !Object.hasOwn(categories,item.category)) || new Set(references.map(item=>item.category)).size !== references.length) throw Object.assign(new Error('각 액세서리 분류에서 하나씩 선택해 주세요.'), {statusCode:400});
+  let model, accessories;
+  try { model = parseDataUrl(body.model); accessories = references.map(item => parseDataUrl(item.photo)); }
+  catch (error) { throw Object.assign(error, {statusCode:400}); }
+  const form = new FormData();
+  form.append('model', DEFAULT_MODEL); form.append('quality', process.env.OPENAI_IMAGE_QUALITY || 'medium');
+  form.append('size', process.env.OPENAI_IMAGE_SIZE || '1024x1536');
+  form.append('image[]', new Blob([model.buffer], {type:model.mime}), `model${extensionFor(model.mime)}`);
+  accessories.forEach((accessory,index)=>form.append('image[]', new Blob([accessory.buffer], {type:accessory.mime}), `accessory-${index+1}${extensionFor(accessory.mime)}`));
+  const instructions=references.map((item,index)=>`Reference image ${index+2}: ${categories[item.category]}`).join('; ');
+  form.append('prompt', `Edit the first model photo to realistically wear the accessories from the following reference images. ${instructions}. Preserve the model's identity, face, body, pose, clothes, other accessories, background and framing. Match each reference accessory's shape, color, materials and details. Only change the selected accessories; do not add other items, text, collages or extra people.`);
+  const response = await fetchImpl('https://api.openai.com/v1/images/edits', {method:'POST',headers:{authorization:`Bearer ${apiKey}`},body:form});
+  const data = await response.json().catch(()=>({}));
+  if (!response.ok) throw Object.assign(new Error(data?.error?.message || '액세서리 피팅을 만들지 못했어요.'), {statusCode:response.status >= 500 ? 502 : 400});
+  if (typeof data?.data?.[0]?.b64_json !== 'string' || !data.data[0].b64_json) throw Object.assign(new Error('피팅 결과를 받지 못했어요.'), {statusCode:502});
+  return `data:image/png;base64,${data.data[0].b64_json}`;
+}
+
 async function serveStatic(request, response) {
   const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
   let relative = decodeURIComponent(url.pathname);
@@ -178,6 +215,21 @@ export function createServer({ fetchImpl = fetch, keyStore = createKeyStore() } 
         if (!apiKey) return json(response, 503, { error: '설정 화면에서 OpenAI API 키를 연결해 주세요.' });
         const body = await readJson(request);
         return json(response, 200, { recommendation: await generateRecommendation(body.prompt, fetchImpl, apiKey) });
+      }
+      if (url.pathname === '/api/wardrobe-image' && request.method === 'POST') {
+        const apiKey = await keyStore.get() || process.env.OPENAI_API_KEY;
+        if (!apiKey) return json(response, 503, { error: '설정 화면에서 OpenAI API 키를 연결해 주세요.' });
+        const body = await readJson(request);
+        let image;
+        try { image = parseDataUrl(body?.image); } catch (error) { return json(response, 400, { error: error.message }); }
+        const dataUrl = `data:${image.mime};base64,${image.buffer.toString('base64')}`;
+        return json(response, 200, { image: await generateWardrobeImage(dataUrl, fetchImpl, apiKey) });
+      }
+      if (url.pathname === '/api/accessory-fitting' && request.method === 'POST') {
+        const apiKey = await keyStore.get() || process.env.OPENAI_API_KEY;
+        if (!apiKey) return json(response, 503, {error:'설정 화면에서 OpenAI API 키를 연결해 주세요.'});
+        const body = await readJson(request);
+        return json(response, 200, {image:await generateAccessoryFitting(body, fetchImpl, apiKey)});
       }
       if (url.pathname === '/api/fitting' && request.method === 'POST') {
         const apiKey = await keyStore.get() || process.env.OPENAI_API_KEY;

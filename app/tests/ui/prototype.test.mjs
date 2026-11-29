@@ -35,7 +35,14 @@ test('원본 시안의 마크업, 스타일, 모델 사진과 나머지 스크�
   const instantFittingStart = legacy.indexOf('\n/* 옷장 사진을 누르면 별도 제출 없이 Personal Fitting에 바로 반영합니다. */');
   assert.ok(instantFittingStart > 0);
   legacy = legacy.slice(0, instantFittingStart + 1);
+  const accessoryCategories = "const categories=['아우터','상의','하의','신발','모자','가방','안경','귀걸이','목걸이','기타'];";
+  assert.ok(legacy.includes(accessoryCategories));
+  legacy = legacy.replace(accessoryCategories, "const categories=['아우터','상의','하의','신발','모자','가방','기타'];");
+  const accessoryBridge = "void import('../dist/ui/accessory-fitting.js').then(({setAccessoryItemsSource})=>setAccessoryItemsSource(()=>S.items));\n";
+  assert.ok(legacy.includes(accessoryBridge));
+  legacy = legacy.replace(accessoryBridge, '');
   const changes = JSON.parse(await read('../baseline/legacy-changes.json'));
+  legacy = legacy.replace('r.readAsDataURL(prepared.original)', 'r.readAsDataURL(file)');
   for (const change of changes) { assert.ok(legacy.includes(change.new)); legacy = legacy.replace(change.new, change.old); }
   assert.match(legacy, /snapshotImage\(/);
   const originalSave = "let look={id:uid(),name,time:Date.now(),selection:JSON.parse(JSON.stringify(S.selection)),applied:{...S.applied},image:$('#modelImg').getAttribute('src'),imageLabel:$('#imageLabel').textContent};";

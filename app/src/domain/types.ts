@@ -1,4 +1,4 @@
-export const CATEGORIES = ['아우터', '상의', '하의', '신발', '모자', '가방', '기타'] as const;
+export const CATEGORIES = ['아우터', '상의', '하의', '신발', '모자', '가방', '안경', '귀걸이', '목걸이', '기타'] as const;
 export type Category = typeof CATEGORIES[number];
 export type Identifier = string;
 export type Timestamp = string;

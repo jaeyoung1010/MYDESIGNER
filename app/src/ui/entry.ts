@@ -3,6 +3,7 @@ import { installEditorialHome } from './editorial-home.js';
 import { installLookbook, syncLookbook } from './lookbook.js';
 import { installFittingZoom } from './fitting-zoom.js';
 import { installOpenAISettings } from './openai-settings.js';
+import { installAccessoryFitting } from './accessory-fitting.js';
 
 installEditorialHome();
 installLookbook();
@@ -20,8 +21,23 @@ const fitTab = element<HTMLButtonElement>('fitTab');
 fitTab.textContent = '내 옷 입어보기';
 const stylePanel = element('stylePanel');
 const fitPanel = element('fitPanel');
+let accessoryTab: HTMLButtonElement | null = null;
+let accessoryPanel: HTMLElement | null = null;
+let leaveAccessory = () => {};
+let enterAccessory = () => {};
+if (typeof document.createElement === 'function') {
+  accessoryTab = document.createElement('button');
+  accessoryTab.id = 'accessoryTab'; accessoryTab.type = 'button'; accessoryTab.setAttribute('role', 'tab');
+  accessoryTab.setAttribute('aria-controls', 'accessoryPanel'); accessoryTab.setAttribute('aria-selected', 'false');
+  accessoryTab.textContent = '내 악세사리 착용하기'; fitTab.after(accessoryTab);
+  accessoryPanel = document.createElement('div'); accessoryPanel.id = 'accessoryPanel'; accessoryPanel.className = 'card fit-area';
+  accessoryPanel.setAttribute('role', 'tabpanel'); accessoryPanel.setAttribute('aria-labelledby', 'accessoryTab'); accessoryPanel.hidden = true;
+  fitPanel.after(accessoryPanel);
+  ({ enter: enterAccessory, leave: leaveAccessory } = installAccessoryFitting(accessoryPanel));
+}
 const view: NavigationView = {
   showPage(page) {
+    if (page !== 'today') leaveAccessory();
     for (const name of pageNames) {
       const pageElement = document.getElementById(`${name}Page`);
       if (pageElement) pageElement.hidden = name !== page;
@@ -33,15 +49,15 @@ const view: NavigationView = {
     });
     const brand = document.querySelector?.<HTMLAnchorElement>('.brand');
     if (brand) { if (page === 'home') brand.setAttribute('aria-current', 'page'); else brand.removeAttribute('aria-current'); }
+    if (page === 'today' && accessoryTab?.getAttribute('aria-selected') === 'true') enterAccessory();
   },
   showTab(tab: Tab) {
-    const fitting = tab === 'fitting';
-    styleTab.setAttribute('aria-selected', String(!fitting));
-    fitTab.setAttribute('aria-selected', String(fitting));
-    styleTab.tabIndex = fitting ? -1 : 0;
-    fitTab.tabIndex = fitting ? 0 : -1;
-    stylePanel.hidden = fitting;
-    fitPanel.hidden = !fitting;
+    if (tab !== 'accessories') leaveAccessory();
+    for (const [button, panel, name] of [[styleTab, stylePanel, 'style'], [fitTab, fitPanel, 'fitting'], [accessoryTab, accessoryPanel, 'accessories']] as const) {
+      if (!button || !panel) continue;
+      const selected = tab === name; button.setAttribute('aria-selected', String(selected)); button.tabIndex = selected ? 0 : -1; panel.hidden = !selected;
+    }
+    if (tab === 'accessories') enterAccessory();
   },
   scrollTop() { window.scrollTo({ top: 0, behavior: 'auto' }); },
   scrollToFitting() { fitPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
@@ -59,15 +75,14 @@ document.addEventListener('click', event => {
 });
 styleTab.addEventListener('click', () => navigation.selectTab('style'));
 fitTab.addEventListener('click', () => navigation.selectTab('fitting'));
+accessoryTab?.addEventListener('click', () => navigation.selectTab('accessories'));
 element('openFitting').addEventListener('click', () => navigation.openFitting());
-for (const [button, other, tab] of [[styleTab, fitTab, 'fitting'], [fitTab, styleTab, 'style']] as const) {
+const tabs: {button: HTMLButtonElement; name: Tab}[] = [{button:styleTab,name:'style'},{button:fitTab,name:'fitting'}];
+if(accessoryTab) tabs.push({button:accessoryTab,name:'accessories'});
+for (const [index, {button}] of tabs.entries()) {
   button.addEventListener('keydown', event => {
-    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      event.preventDefault(); navigation.selectTab(tab); other.focus();
-    } else if (event.key === 'Home' || event.key === 'End') {
-      event.preventDefault(); const first = event.key === 'Home';
-      navigation.selectTab(first ? 'style' : 'fitting'); (first ? styleTab : fitTab).focus();
-    }
+    const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
+    if (next >= 0) { event.preventDefault(); navigation.selectTab(tabs[next].name); tabs[next].button.focus(); }
   });
 }
 function showLocation(): void {
